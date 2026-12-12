@@ -13,6 +13,7 @@ const { buildChangelogLlmOutput } = await import('@/utils/llm-output.js');
 const { LlmError } = await import('@/lib/errors.js');
 const { classifyChangesWithFallback } =
   await import('@/providers/classification.js');
+const { OpenAIProvider } = await import('@/providers/openai.js');
 
 const mockProvider = {
   name: 'openai',
@@ -705,5 +706,52 @@ describe('llm-output', () => {
     expect(result.llm.new_section_markdown).not.toContain(
       'Update internal tooling',
     );
+  });
+});
+
+describe('llm-output with a failing provider transport', () => {
+  const failingRun = (overrides = {}) =>
+    buildChangelogLlmOutput(
+      buildBaseParams({
+        commitList: [{ sha: 'abcdef1', subject: 'feat: add feature' }],
+        provider: new OpenAIProvider({ apiKey: 'test-key', model: 'gpt-4o' }),
+        hasProviderKey: true,
+        ...overrides,
+      }),
+    );
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('bounded provider retries end in the deterministic fallback', async () => {
+    // Zero jitter keeps the backoff waits instant.
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response('', { status: 503 }));
+
+    const result = await failingRun();
+
+    // Two generation attempts (full, then truncated input), each with one
+    // HTTP retry: four requests in total, never more.
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(result.aiUsed).toBe(false);
+    expect(result.fallbackReasons).toEqual(
+      expect.arrayContaining([expect.stringContaining('HTTP 503')]),
+    );
+    expect(result.llm.pr_body).toContain('Generated without LLM');
+  });
+
+  test('strict mode fails after the bounded retries', async () => {
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response('', { status: 503 }));
+
+    await expect(failingRun({ failOnLlmError: true })).rejects.toBeInstanceOf(
+      LlmError,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });

@@ -65,6 +65,9 @@ node dist/cli.js \
 - Classification (`src/utils/classify.ts`)
   - Uses selected provider to map PR titles → categories.
   - On missing API key or error, falls back to `{ Chore: titles }` deterministically.
+- Provider HTTP (`src/utils/http.ts#postProviderJson`)
+  - Every provider call goes through `postProviderJson`: a 60s deadline per attempt that covers the body, and one retry for transient failures. See README "Fallback behavior" for the policy.
+  - GitHub calls use `postJson`/`getJson`, which have no deadline or retry. Keep it that way so authentication semantics stay intact.
 - Fallback behavior (no AI)
   - If keys are missing or model calls fail, the CLI builds a section from git logs (or GitHub Release Notes if provided) and continues.
   - PR body is annotated with: “Generated without LLM. Reason: …”.

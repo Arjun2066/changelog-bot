@@ -2,7 +2,7 @@ import { inspect } from 'node:util';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { HttpError } from '@/types/http.js';
 import { classifyGithubError } from '@/utils/github-error.js';
-import { getJson, postJson } from '@/utils/http.js';
+import { getJson, postJson, postProviderJson } from '@/utils/http.js';
 import {
   diagnosticLeakMarkers,
   unsafeDiagnostic,
@@ -158,7 +158,7 @@ describe('http utils', () => {
 
   test('uses typed GitHub headers for a primary limit without waiting for its body', async () => {
     jest.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
-    const cancel = jest.fn();
+    const cancel = jest.fn<() => void>();
     const response = new Response(new ReadableStream<Uint8Array>({ cancel }), {
       status: 403,
       headers: {
@@ -181,7 +181,7 @@ describe('http utils', () => {
 
   test('stops sampling a large GitHub 403 and preserves the permission classification', async () => {
     const encoder = new TextEncoder();
-    const cancel = jest.fn();
+    const cancel = jest.fn<() => void>();
     let chunks = 0;
     const response = new Response(
       new ReadableStream<Uint8Array>({
@@ -225,5 +225,260 @@ describe('http utils', () => {
     await jest.advanceTimersByTimeAsync(1_000);
     await assertion;
     expect(cancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('provider requests', () => {
+  const providerUrl = 'https://api.example.com/v1/responses';
+  const callProvider = () =>
+    postProviderJson(providerUrl, { prompt: 1 }, {}, 'Test provider');
+
+  /** A transport that only settles when its abort signal fires, like native fetch. */
+  const rejectOnAbort = (init?: RequestInit) =>
+    new Promise<never>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () =>
+        reject(new DOMException('aborted', 'AbortError')),
+      );
+    });
+
+  let usingFakeTimers = false;
+  const useFakeTimers = () => {
+    jest.useFakeTimers();
+    usingFakeTimers = true;
+  };
+
+  afterEach(() => {
+    // WHY: Timer counts only exist under fake timers. Those tests prove no
+    // deadline or backoff timer outlives a request.
+    if (usingFakeTimers) expect(jest.getTimerCount()).toBe(0);
+    usingFakeTimers = false;
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  test('times out stalled headers without retrying', async () => {
+    useFakeTimers();
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((_url, init) => rejectOnAbort(init));
+
+    const assertion = expect(callProvider()).rejects.toMatchObject({
+      category: 'timeout',
+      status: undefined,
+    });
+    await jest.advanceTimersByTimeAsync(60_000);
+    await assertion;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('times out a stalled body and keeps its status', async () => {
+    useFakeTimers();
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (_url, init) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"partial"'));
+            init?.signal?.addEventListener('abort', () =>
+              controller.error(new DOMException('aborted', 'AbortError')),
+            );
+          },
+        });
+        return new Response(body, { status: 200 });
+      });
+
+    const assertion = expect(callProvider()).rejects.toMatchObject({
+      category: 'timeout',
+      status: 200,
+    });
+    await jest.advanceTimersByTimeAsync(60_000);
+    await assertion;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not resend after a received body fails to read', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error('connection reset'));
+      },
+    });
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(body, { status: 200 }));
+
+    await expect(callProvider()).rejects.toMatchObject({
+      category: 'network',
+      status: 200,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('retries a failed connection, then recovers', async () => {
+    useFakeTimers();
+    jest.spyOn(Math, 'random').mockReturnValue(1);
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce(Response.json({ ok: 1 }));
+
+    const result = callProvider();
+    await jest.advanceTimersByTimeAsync(499);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toEqual({ ok: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    [503, 750],
+    [529, 750],
+    [408, 500],
+    [429, 1_000],
+  ])(
+    'retries HTTP %i after a jittered %ims backoff, then recovers',
+    async (status, delayMs) => {
+      useFakeTimers();
+      jest.spyOn(Math, 'random').mockReturnValue(1);
+      const fetchMock = jest
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(new Response('', { status }))
+        .mockResolvedValueOnce(Response.json({ ok: 1 }));
+
+      const result = callProvider();
+      await jest.advanceTimersByTimeAsync(delayMs - 1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(result).resolves.toEqual({ ok: 1 });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  test('waits exactly for a short Retry-After', async () => {
+    useFakeTimers();
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response('', { status: 429, headers: { 'Retry-After': '2' } }),
+      )
+      .mockResolvedValueOnce(Response.json({ ok: 1 }));
+
+    const result = callProvider();
+    await jest.advanceTimersByTimeAsync(1_999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toEqual({ ok: 1 });
+  });
+
+  test('uses backoff when Retry-After asks for no wait', async () => {
+    useFakeTimers();
+    jest.spyOn(Math, 'random').mockReturnValue(1);
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response('', { status: 503, headers: { 'Retry-After': '0' } }),
+      )
+      .mockResolvedValueOnce(Response.json({ ok: 1 }));
+
+    const result = callProvider();
+    await jest.advanceTimersByTimeAsync(749);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toEqual({ ok: 1 });
+  });
+
+  test('fails fast when Retry-After is longer than the cap', async () => {
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        new Response('', { status: 429, headers: { 'Retry-After': '600' } }),
+      );
+
+    await expect(callProvider()).rejects.toMatchObject({
+      category: 'rate-limited',
+      status: 429,
+      retryAfter: 600,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([400, 401, 403, 404, 422])(
+    'never resends HTTP %i',
+    async (status) => {
+      const fetchMock = jest
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response('', { status }));
+
+      await expect(callProvider()).rejects.toMatchObject({ status });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test('never resends a response that is not JSON', async () => {
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('not json', { status: 200 }));
+
+    await expect(callProvider()).rejects.toMatchObject({
+      category: 'invalid-response',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('never resends a payload that cannot be serialized', async () => {
+    const fetchMock = jest.spyOn(globalThis, 'fetch');
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+
+    await expect(
+      postProviderJson(providerUrl, circular, {}, 'Test provider'),
+    ).rejects.toMatchObject({ category: 'invalid-request' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('stops when the retry budget is spent', async () => {
+    useFakeTimers();
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response('', { status: 503 }));
+
+    const assertion = expect(callProvider()).rejects.toMatchObject({
+      category: 'http',
+      status: 503,
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    await assertion;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('completes within the worst-case bound', async () => {
+    // Longest path: a retryable 429 with the longest honoured Retry-After,
+    // then a retry whose headers never arrive.
+    useFakeTimers();
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response('', { status: 429, headers: { 'Retry-After': '10' } }),
+      )
+      .mockImplementationOnce((_url, init) => rejectOnAbort(init));
+
+    const assertion = expect(callProvider()).rejects.toMatchObject({
+      category: 'timeout',
+    });
+    await jest.advanceTimersByTimeAsync(10_000 + 60_000);
+    await assertion;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('GitHub requests keep a single attempt and no deadline', async () => {
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('', { status: 503 }));
+
+    await expect(
+      postJson('https://api.github.com', {}, {}, 'GitHub App token'),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1]?.signal).toBeUndefined();
   });
 });

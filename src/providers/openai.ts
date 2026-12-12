@@ -5,7 +5,7 @@ import type { ClassifyChangesOptions } from '@/types/provider.js';
 import type { WhyExtractionInput, WhyExtractionOutput } from '@/types/why.js';
 import { outputSchema } from '@/utils/output-json-schema.js';
 import { extractJsonObject } from '@/utils/json-extract.js';
-import { postJson } from '@/utils/http.js';
+import { postProviderJson } from '@/utils/http.js';
 import { OPENAI_CHAT_API, OPENAI_RESPONSES_API } from '@/constants/openai.js';
 import {
   LLM_CLASSIFY_MAX_TOKENS,
@@ -139,7 +139,7 @@ export class OpenAIProvider extends ProviderBase {
       LLM_GENERATE_MAX_TOKENS,
     );
 
-    const resp = await postJson<OpenAIResponse>(
+    const resp = await postProviderJson<OpenAIResponse>(
       OPENAI_RESPONSES_API,
       payload,
       { Authorization: `Bearer ${this.apiKey ?? ''}` },
@@ -167,7 +167,7 @@ export class OpenAIProvider extends ProviderBase {
             JSON.stringify(prompt),
             LLM_CLASSIFY_MAX_TOKENS,
           );
-          const response = await postJson<OpenAIResponse>(
+          const response = await postProviderJson<OpenAIResponse>(
             OPENAI_RESPONSES_API,
             payload,
             { Authorization: `Bearer ${this.apiKey}` },
@@ -186,7 +186,7 @@ export class OpenAIProvider extends ProviderBase {
             // Enforce strict JSON object output for robust parsing.
             response_format: { type: 'json_object' },
           } as const;
-          const response = await postJson<unknown>(
+          const response = await postProviderJson<unknown>(
             OPENAI_CHAT_API,
             payload,
             { Authorization: `Bearer ${this.apiKey}` },
@@ -214,7 +214,7 @@ export class OpenAIProvider extends ProviderBase {
         userPrompt,
         LLM_WHY_MAX_TOKENS,
       );
-      const response = await postJson<OpenAIResponse>(
+      const response = await postProviderJson<OpenAIResponse>(
         OPENAI_RESPONSES_API,
         payload,
         { Authorization: `Bearer ${this.apiKey ?? ''}` },
@@ -244,7 +244,7 @@ export class OpenAIProvider extends ProviderBase {
       response_format: { type: 'json_object' },
     } as const;
 
-    const json = await postJson<OpenAIResponse>(
+    const json = await postProviderJson<OpenAIResponse>(
       OPENAI_CHAT_API,
       payload,
       { Authorization: `Bearer ${this.apiKey ?? ''}` },
