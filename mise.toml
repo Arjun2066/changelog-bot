@@ -16,6 +16,9 @@ run = "pnpm build"
 [tasks.test]
 run = "pnpm test"
 
+[tasks.test_coverage]
+run = "pnpm test:coverage"
+
 [tasks.eval_why]
 run = "pnpm eval:why"
 

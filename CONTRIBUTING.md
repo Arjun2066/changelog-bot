@@ -98,6 +98,7 @@ Types include: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`.
 
 - Build passes: `pnpm build`
 - Tests pass: `pnpm test`
+- Coverage floors hold: `pnpm test:coverage` (CI runs this; see Coverage in DEVELOPER.md)
 - Describe what changed and why; link issues (e.g., Closes #123)
 - Add or update tests for changed behavior when possible
 - Include a dry-run snippet or output showing the resulting `CHANGELOG.md` changes when applicable
