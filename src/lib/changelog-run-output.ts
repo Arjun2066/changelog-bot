@@ -114,6 +114,10 @@ export async function finalizeChangelogRunOutput(
       existing: params.existingChangelog,
       llm,
       titleToPr: params.titleToPr,
+      presentation: {
+        headingLinkStyle: params.cli.headingLinkStyle,
+        fullChangelog: params.cli.fullChangelog,
+      },
     });
 
   let finalized = finalize(params.llm);

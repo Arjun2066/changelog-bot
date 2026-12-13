@@ -45,6 +45,12 @@ inputs:
   audience:
     description: 'Changelog audience (all|user)'
     required: false
+  heading-link-style:
+    description: 'Link style for the generated version heading (reference|inline|plain)'
+    required: false
+  full-changelog:
+    description: "Show the Full Changelog comparison line ('true' or 'false')"
+    required: false
   npm-version:
     description: 'npm dist-tag or version range for @nyaomaru/changelog-bot'
     required: false
@@ -132,6 +138,8 @@ runs:
         INPUT_RELEASE_BODY: ${{ inputs['release-body'] }}
         INPUT_LANGUAGE: ${{ inputs.language }}
         INPUT_AUDIENCE: ${{ inputs.audience }}
+        INPUT_HEADING_LINK_STYLE: ${{ inputs['heading-link-style'] }}
+        INPUT_FULL_CHANGELOG: ${{ inputs['full-changelog'] }}
         INPUT_INSTRUCTIONS: ${{ inputs.instructions }}
         INPUT_INSTRUCTIONS_FILE: ${{ inputs['instructions-file'] }}
         INPUT_OUTPUT: ${{ inputs.output }}
@@ -202,6 +210,18 @@ runs:
         if [ -n "${INPUT_OUTPUT:-}" ]; then
           CMD+=(--output "${INPUT_OUTPUT}")
         fi
+        if [ -n "${INPUT_HEADING_LINK_STYLE:-}" ]; then
+          CMD+=(--heading-link-style "${INPUT_HEADING_LINK_STYLE}")
+        fi
+        case "${INPUT_FULL_CHANGELOG:-}" in
+          true) CMD+=(--full-changelog) ;;
+          false) CMD+=(--no-full-changelog) ;;
+          '') ;;
+          *)
+            echo '::error::Invalid full-changelog. Expected true or false.'
+            exit 1
+            ;;
+        esac
         if [ "${INPUT_CHECK:-}" = "true" ]; then
           CMD+=(--check)
         elif [ "${INPUT_CHECK:-}" = "false" ]; then

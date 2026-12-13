@@ -15,6 +15,7 @@ import {
   splitMarkdownSections,
   type MarkdownSectionBlock,
 } from '@/utils/markdown-sections.js';
+import { markLinesOutsideFencedCode } from '@/utils/release-markdown.js';
 
 const SECTION_ORDER_INDEX = new Map(
   SECTION_ORDER.map((sectionName, index) => [sectionName.toLowerCase(), index]),
@@ -35,8 +36,9 @@ function moveDependencyUpdatesToChore(markdown: string): string {
   const movedBullets: string[] = [];
   const retainedLines: string[] = [];
 
-  for (const line of changedSection.lines) {
-    if (!BULLET_PREFIX_RE.test(line)) {
+  const outsideFence = markLinesOutsideFencedCode(changedSection.lines);
+  for (const [index, line] of changedSection.lines.entries()) {
+    if (!outsideFence[index] || !BULLET_PREFIX_RE.test(line)) {
       retainedLines.push(line);
       continue;
     }

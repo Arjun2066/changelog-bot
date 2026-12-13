@@ -7,8 +7,6 @@ import {
 } from '@/lib/changelog-regeneration.js';
 import {
   findVersionSections,
-  hasDuplicateVersion,
-  hasSection,
   insertSection,
   replaceSection,
   resolveInsertAnchor,
@@ -27,6 +25,8 @@ export type ComputeChangelogOptions = {
   compareLine?: string;
   /** Unreleased compare-link definition to update, if any. */
   unreleasedLine?: string;
+  /** Pattern identifying generated comparisons for the current repository. */
+  compareUrlPattern?: RegExp;
 };
 
 /**
@@ -79,24 +79,28 @@ export function computeChangelogResult(
     insertAfterAnchor = UNRELEASED_ANCHOR,
     compareLine,
     unreleasedLine,
+    compareUrlPattern,
   } = options;
 
+  const sections = findVersionSections(current, version);
   // WHY: Duplicate sections may each hold handwritten content the equivalence
   // check ignores (e.g. trailing link definitions), so collapsing them could
   // lose it. Leave cleanup to the user instead.
-  if (hasDuplicateVersion(current, version)) {
+  if (sections.length > 1) {
     return { status: 'conflict', changelog: current };
   }
 
-  const isRegeneration = hasSection(current, version);
-  const [existingSection] = findVersionSections(current, version);
-  // WHY: A heading whose section cannot be matched (e.g. a bare heading at the
-  // end of the file) cannot be compared, so treat it as a conflict instead of
-  // inserting a second heading for the same version.
+  const [existingSection] = sections;
+  // WHY: A bare heading at EOF may be an unfinished handwritten section.
   if (
-    isRegeneration &&
-    (existingSection === undefined ||
-      !isEquivalentReleaseSection(existingSection, newSection, version))
+    existingSection !== undefined &&
+    (!existingSection.includes('\n') ||
+      !isEquivalentReleaseSection(
+        existingSection,
+        newSection,
+        version,
+        compareUrlPattern,
+      ))
   ) {
     return { status: 'conflict', changelog: current };
   }
@@ -106,7 +110,12 @@ export function computeChangelogResult(
     next = replaceSection(
       next,
       version,
-      keepTrailingReferences(newSection, existingSection, version),
+      keepTrailingReferences(
+        newSection,
+        existingSection,
+        version,
+        compareUrlPattern,
+      ),
     );
   } else {
     // WHY: Handwritten Unreleased entries belong to this release (Keep a
@@ -120,7 +129,7 @@ export function computeChangelogResult(
   }
 
   return {
-    status: isRegeneration ? 'unchanged' : 'inserted',
+    status: existingSection === undefined ? 'inserted' : 'unchanged',
     changelog: updateCompareLinks(next, compareLine, unreleasedLine),
   };
 }

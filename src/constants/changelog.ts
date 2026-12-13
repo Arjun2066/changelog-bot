@@ -2,6 +2,12 @@ export const UNRELEASED_ANCHOR = '## [Unreleased]';
 export const PR_TITLE_PREFIX = 'docs(changelog): ';
 export const PR_BRANCH_PREFIX = 'chore/changelog-v';
 export const DEFAULT_PR_LABELS = ['changelog', 'release'] as const;
+/** Supported link styles for the generated version heading. */
+export const HEADING_LINK_STYLES = ['reference', 'inline', 'plain'] as const;
+/** Default link style for the generated version heading. */
+export const DEFAULT_HEADING_LINK_STYLE = 'reference';
+/** Default visibility of the Full Changelog line. */
+export const DEFAULT_FULL_CHANGELOG = true;
 // Changelog section names as semantic constants to avoid typos and magic strings.
 export const SECTION_BREAKING_CHANGES = 'Breaking Changes' as const;
 export const SECTION_ADDED = 'Added' as const;

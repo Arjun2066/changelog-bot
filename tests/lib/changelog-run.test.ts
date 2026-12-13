@@ -1050,7 +1050,7 @@ describe('executeChangelogRun', () => {
     expect(deps.createPR).not.toHaveBeenCalled();
     expect(writeStdout).toHaveBeenCalledTimes(1);
     const stdoutOutput = writeStdout.mock.calls[0][0];
-    expect(stdoutOutput).toContain('## 1.2.3');
+    expect(stdoutOutput).toContain('## [v1.2.3]');
     expect(stdoutOutput).toContain('- feat: new feature');
     expect(stdoutOutput).toContain(
       '[v1.2.3]: https://github.com/octo/repo/compare/v1.2.2...v1.2.3',

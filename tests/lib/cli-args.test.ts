@@ -51,6 +51,8 @@ describe('cli-args', () => {
     expect(out.whyConfidence).toBe(DEFAULT_WHY_CONFIDENCE);
     expect(out.whyLabel).toBe(DEFAULT_WHY_LABEL);
     expect(out.audience).toBe('all');
+    expect(out.headingLinkStyle).toBe('reference');
+    expect(out.fullChangelog).toBe(true);
   });
 
   test('parses explicit flags', async () => {
@@ -126,6 +128,51 @@ describe('cli-args', () => {
 
     expect(out.audience).toBe(audience);
   });
+
+  test('resolves comparison link settings from JSON and lets CLI values override them', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'changelog-link-config-'));
+    try {
+      const path = join(cwd, 'changelog-bot.config.json');
+      writeFileSync(
+        path,
+        JSON.stringify({ headingLinkStyle: 'inline', fullChangelog: false }),
+      );
+      await expect(
+        parseCliArgs(['node', 'cli'], { cwd }),
+      ).resolves.toMatchObject({
+        headingLinkStyle: 'inline',
+        fullChangelog: false,
+      });
+      await expect(
+        parseCliArgs(
+          ['node', 'cli', '--heading-link-style', 'plain', '--full-changelog'],
+          { cwd },
+        ),
+      ).resolves.toMatchObject({
+        headingLinkStyle: 'plain',
+        fullChangelog: true,
+      });
+      writeFileSync(path, JSON.stringify({ fullChangelog: true }));
+      await expect(
+        parseCliArgs(['node', 'cli', '--no-full-changelog'], { cwd }),
+      ).resolves.toMatchObject({ fullChangelog: false });
+      writeFileSync(path, JSON.stringify({ fullChangelog: 'false' }));
+      await expect(parseCliArgs(['node', 'cli'], { cwd })).rejects.toThrow(
+        'fullChangelog',
+      );
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test.each(['--heading-link-style=unknown', '--full-changelog=unknown'])(
+    'rejects invalid comparison link option %s',
+    async (flag) => {
+      await expect(parseCliArgs(['node', 'cli', flag])).rejects.toBeInstanceOf(
+        ConfigError,
+      );
+    },
+  );
 
   test.each(['file', 'stdout', 'pull-request'])(
     'parses explicit --output %s destination',

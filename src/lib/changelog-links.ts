@@ -1,5 +1,86 @@
 import { HEAD_REF } from '@/constants/git.js';
 import { escapeRegExp } from '@/utils/escape.js';
+import { markLinesOutsideFencedCode } from '@/utils/release-markdown.js';
+
+const UNRELEASED_REFERENCE_RE = /^\[Unreleased\]:[ \t]+\S/;
+
+function unreleasedReferenceIndex(lines: string[]): number {
+  const outsideFence = markLinesOutsideFencedCode(lines);
+  return lines.findIndex(
+    (line, index) => outsideFence[index] && UNRELEASED_REFERENCE_RE.test(line),
+  );
+}
+
+function encodeCompareRef(ref: string): string {
+  // WHY: encodeURIComponent leaves parentheses alone, but bare Markdown link
+  // destinations need them escaped, including unbalanced parentheses in refs.
+  return encodeURIComponent(ref).replaceAll('(', '%28').replaceAll(')', '%29');
+}
+
+/**
+ * Match a Markdown reference definition for the target release version.
+ * @param version Release version without the leading `v`.
+ * @returns Pattern whose first group is the definition's destination.
+ */
+export function versionReferencePattern(version: string): RegExp {
+  return new RegExp(
+    `^ {0,3}\\[v${escapeRegExp(version)}\\]:[ \\t]*(<[^>\\r\\n]*>|[^\\s]*)(.*)$`,
+    'i',
+  );
+}
+
+/**
+ * Recognize the comparison URLs that changelog-bot generates.
+ * @param repository Repository whose comparisons can be refreshed, when known.
+ * @returns Pattern matching old and new comparison destinations.
+ */
+export function releaseCompareUrlPattern(repository?: {
+  owner: string;
+  repo: string;
+}): RegExp {
+  const slug = repository
+    ? escapeRegExp(`${repository.owner}/${repository.repo}`)
+    : '[^/\\s]+/[^/\\s]+';
+  return new RegExp(
+    `^(?:<)?https://github\\.com/${slug}/compare/[^\\s<>?#]+\\.\\.\\.[^\\s<>?#]+(?:>)?$`,
+    'i',
+  );
+}
+
+/**
+ * Remove generated version definitions wherever older changelogs placed them.
+ * @param content Existing changelog or provider context.
+ * @param version Release version without the leading `v`.
+ * @param compareUrl Pattern identifying the current repository's comparisons.
+ * @returns Changelog with generated definitions for this version omitted.
+ */
+export function stripReleaseCompareReferences(
+  content: string,
+  version: string,
+  compareUrl: RegExp,
+): string {
+  const reference = versionReferencePattern(version);
+  const lines = content.split('\n');
+  const outsideFence = markLinesOutsideFencedCode(lines);
+  const removed = new Set<number>();
+  for (const [index, line] of lines.entries()) {
+    if (!outsideFence[index]) continue;
+    const [, destination, suffix] = reference.exec(line.trimEnd()) ?? [];
+    // WHY: Titles and non-comparison destinations can be handwritten content.
+    if (!destination || suffix || !compareUrl.test(destination)) continue;
+    removed.add(index);
+    // WHY: If the definition occupied its own paragraph, retain just its
+    // following separator so a reference-only release is stable on rerun.
+    if (
+      outsideFence[index - 1] &&
+      !lines[index - 1].trim() &&
+      !lines[index + 1]?.trim()
+    ) {
+      removed.add(index - 1);
+    }
+  }
+  return lines.filter((_, index) => !removed.has(index)).join('\n');
+}
 
 /**
  * Ensure compare/unreleased link definitions exist or are updated at the bottom.
@@ -29,12 +110,11 @@ export function updateCompareLinks(
   if (unreleasedLine) {
     // WHY: Use a broad pattern to replace any existing Unreleased definition,
     // independent of exact URL or whitespace differences.
-    const unreleasedLinkRegExp = /^\[Unreleased\]:\s+.+$/m;
-    if (unreleasedLinkRegExp.test(updatedContent)) {
-      updatedContent = updatedContent.replace(
-        unreleasedLinkRegExp,
-        unreleasedLine,
-      );
+    const lines = updatedContent.split('\n');
+    const index = unreleasedReferenceIndex(lines);
+    if (index >= 0) {
+      lines[index] = unreleasedLine + (lines[index].endsWith('\r') ? '\r' : '');
+      updatedContent = lines.join('\n');
     } else if (!containsLine(unreleasedLine)) {
       updatedContent = `${updatedContent.trim()}\n\n${unreleasedLine}\n`;
     }
@@ -51,7 +131,7 @@ export function updateCompareLinks(
  * @param opts.releaseRef Current release ref or tag (e.g., a SHA or tag).
  * @param opts.version Version string without leading "v".
  * @param opts.existing Current changelog content to inspect for Unreleased.
- * @returns Object containing `compareLine` and optionally `unreleasedLine`.
+ * @returns Release comparison URL, reference definition, and optional Unreleased definition.
  */
 export function ensureCompareLinks(opts: {
   owner: string;
@@ -63,9 +143,10 @@ export function ensureCompareLinks(opts: {
 }) {
   const { owner, repo, prevTag, releaseRef, version, existing } = opts;
   const base = `https://github.com/${owner}/${repo}`;
-  const compareLine = `[v${version}]: ${base}/compare/${prevTag}...${releaseRef}`;
+  const compareUrl = `${base}/compare/${encodeCompareRef(prevTag)}...${encodeCompareRef(releaseRef)}`;
+  const compareLine = `[v${version}]: ${compareUrl}`;
 
-  const hasUnreleased = /^\[Unreleased\]: .+$/m.test(existing);
+  const hasUnreleased = unreleasedReferenceIndex(existing.split('\n')) >= 0;
   let unreleasedLine: string | undefined;
   if (hasUnreleased && releaseRef !== HEAD_REF) {
     unreleasedLine = `[Unreleased]: ${base}/compare/${releaseRef}...${HEAD_REF}`;
@@ -73,6 +154,7 @@ export function ensureCompareLinks(opts: {
 
   return {
     compareLine,
+    compareUrl,
     unreleasedLine,
   };
 }

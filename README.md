@@ -106,6 +106,8 @@ To publish instead of preview, remove `dry-run` and pick a destination with `out
 | `--instructions`         | Additional changelog writing/grouping instructions       | unset                                  |
 | `--instructions-file`    | Path to a file with additional instructions              | unset                                  |
 | `--output`               | Delivery destination (`pull-request`, `file`, `stdout`)  | `pull-request`                         |
+| `--heading-link-style`   | Version heading style (`reference`, `inline`, `plain`)   | `reference`                            |
+| `--no-full-changelog`    | Hide the generated Full Changelog line                   | Full Changelog shown                   |
 | `--check`                | Fail when the CHANGELOG differs from generated content   | `false`                                |
 | `--dry-run`              | Print updated CHANGELOG to stdout, don’t write file      | `false`                                |
 | `--dry-run-json-report`  | Print dry-run provider diagnostics as JSON               | `false`                                |
@@ -218,6 +220,35 @@ pnpm dlx @nyaomaru/changelog-bot \
 For a practical walkthrough of the available output destinations, plus a
 side-by-side comparison of `pull-request`, `file`, `stdout`, `--dry-run`, and
 `--check`, see [Choosing an output destination](OUTPUT_DESTINATIONS.md).
+
+### Customize release comparison links
+
+`--heading-link-style reference` produces a heading such as `## [v1.2.3]`
+and a matching Markdown reference definition. `inline` puts the comparison
+link directly in the heading, and `plain` produces `## v1.2.3`. Use
+`--no-full-changelog` to hide the separate **Full Changelog** line, or
+`--full-changelog` to show it. The defaults are `reference` and `true`.
+
+For a clickable heading with no comparison footer, add a local `package.json`
+script and run it with your release tag or name:
+
+```json
+{
+  "scripts": {
+    "changelog": "changelog-bot --no-ai --output file --heading-link-style inline --no-full-changelog"
+  }
+}
+```
+
+Use `--heading-link-style plain --full-changelog` for a plain heading with a
+visible comparison link below the release notes.
+
+The settings apply to the generated release in file, stdout, pull-request,
+dry-run, and check modes. Rerunning the same release can refresh its heading and
+generated links when its content still matches. A hand-edited entry or a custom
+heading link can trigger a regeneration conflict. Existing unrelated
+link definitions are preserved. If a custom definition already uses the version's
+label, use `inline` or `plain` to avoid a reference-label conflict.
 
 ### Generate changelog for a tagged release
 
@@ -418,6 +449,8 @@ Create `changelog-bot.config.json` in the directory where you run the CLI:
   "provider": "gemini",
   "language": "nl",
   "audience": "user",
+  "headingLinkStyle": "inline",
+  "fullChangelog": false,
   "instructionsFile": ".github/changelog-instructions.md"
 }
 ```
@@ -436,7 +469,8 @@ pnpm dlx @nyaomaru/changelog-bot --config .github/changelog-bot.json --dry-run
 
 Config files use camelCase keys matching the CLI options:
 `repoPath`, `changelogPath`, `baseBranch`, `provider`, `releaseTag`,
-`releaseName`, `releaseBody`, `language`, `audience`, `instructions`,
+`releaseName`, `releaseBody`, `language`, `audience`, `headingLinkStyle`,
+`fullChangelog`, `instructions`,
 `instructionsFile`, `dryRun`, `dryRunJsonReport`, `failOnLlmError`,
 `requireProvider`, `noAi`, `why`, `whyEngine`, `whyMaxPrs`, `whyMaxCharsPerPr`,
 `whyConfidence`, and `whyLabel`. Unknown keys are rejected so typos fail fast.
@@ -728,6 +762,8 @@ jobs:
           release-name: 0.5.0-preview
           dry-run: 'true'
           dry-run-json-report: 'true'
+          heading-link-style: inline
+          full-changelog: 'false'
           no-ai: 'true'
 ```
 
@@ -759,6 +795,8 @@ jobs:
       # release_body: '...'
       # language: ja
       # instructions_file: .github/changelog-instructions.md
+      # heading_link_style: inline
+      # full_changelog: 'false'
       # npm_version: 0.5.x
       # minimum_package_age_days: '2'
       # dry_run: 'true'
@@ -800,6 +838,8 @@ precedence are treated as the public compatibility contract.
 | Extra instructions      | `--instructions`                                     | `instructions`             | `instructions`             | `instructions`, unset                                       |
 | Instructions file       | `--instructions-file`                                | `instructions-file`        | `instructions_file`        | `instructionsFile`, unset                                   |
 | Output destination      | `--output`                                           | `output`                   | `output`                   | `output`, default `pull-request`                            |
+| Version heading links   | `--heading-link-style`                               | `heading-link-style`       | `heading_link_style`       | `headingLinkStyle`, default `reference`                     |
+| Full Changelog line     | `--full-changelog` / `--no-full-changelog`           | `full-changelog`           | `full_changelog`           | `fullChangelog`, default `true`                             |
 | Changelog drift check   | `--check` / `--no-check`                             | `check`                    | `check`                    | `check`, default `false`                                    |
 | Preview only            | `--dry-run` / `--no-dry-run`                         | `dry-run`                  | `dry_run`                  | `dryRun`, default `false`                                   |
 | JSON dry-run report     | `--dry-run-json-report` / `--no-dry-run-json-report` | `dry-run-json-report`      | `dry_run_json_report`      | `dryRunJsonReport`, default `false`                         |

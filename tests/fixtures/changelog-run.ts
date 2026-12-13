@@ -38,6 +38,8 @@ export function createMockCliOptions(
     instructions: 'Use concise bullets.',
     instructionsFile: '.github/changelog-instructions.md',
     output: 'pull-request',
+    headingLinkStyle: 'reference',
+    fullChangelog: true,
     dryRun: true,
     dryRunJsonReport: false,
     failOnLlmError: false,

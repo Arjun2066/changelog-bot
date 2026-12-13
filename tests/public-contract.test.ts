@@ -276,60 +276,92 @@ describe('public contract parity', () => {
   });
 
   test.each([
-    ['', undefined],
-    ['true', '--check'],
-    ['false', '--no-check'],
-  ])('executes the action with check input %j', (input, expectedFlag) => {
-    // Given
-    const actionYaml = readRepoFile('action.yml');
-    const runStart = actionYaml.indexOf(
-      '      run: |\n        set -euo pipefail',
-      actionYaml.indexOf('id: changelog-bot'),
-    );
-    const runEnd = actionYaml.indexOf('\n# Notes:', runStart);
-    if (runStart === -1 || runEnd === -1)
-      throw new Error('Action run script not found');
-    const script = actionYaml
-      .slice(runStart, runEnd)
-      .split('\n')
-      .slice(1)
-      .map((line) => line.replace(/^ {8}/, ''))
-      .join('\n');
-    const tempDir = mkdtempSync(join(tmpdir(), 'changelog-action-contract-'));
-    try {
-      const commandPath = join(tempDir, 'corepack');
-      const argsPath = join(tempDir, 'args');
-      writeFileSync(
-        commandPath,
-        '#!/bin/bash\nprintf "%s\\0" "$@" > "$CONTRACT_ARGS"\n',
+    ['', undefined, '', '', undefined],
+    ['true', '--check', 'reference', 'true', '--full-changelog'],
+    ['false', '--no-check', 'inline', 'false', '--no-full-changelog'],
+    ['', undefined, 'plain', 'invalid', undefined],
+  ])(
+    'executes the action with check %j (%j), heading style %j and Full Changelog %j',
+    (input, expectedFlag, headingStyle, fullChangelog, fullChangelogFlag) => {
+      // Given
+      const actionYaml = readRepoFile('action.yml');
+      const runStart = actionYaml.indexOf(
+        '      run: |\n        set -euo pipefail',
+        actionYaml.indexOf('id: changelog-bot'),
       );
-      chmodSync(commandPath, 0o755);
+      const runEnd = actionYaml.indexOf('\n# Notes:', runStart);
+      if (runStart === -1 || runEnd === -1)
+        throw new Error('Action run script not found');
+      const script = actionYaml
+        .slice(runStart, runEnd)
+        .split('\n')
+        .slice(1)
+        .map((line) => line.replace(/^ {8}/, ''))
+        .join('\n');
+      const tempDir = mkdtempSync(join(tmpdir(), 'changelog-action-contract-'));
+      try {
+        const commandPath = join(tempDir, 'corepack');
+        const argsPath = join(tempDir, 'args');
+        writeFileSync(
+          commandPath,
+          '#!/bin/bash\nprintf "%s\\0" "$@" > "$CONTRACT_ARGS"\n',
+        );
+        chmodSync(commandPath, 0o755);
 
-      // When
-      const result = spawnSync('bash', ['-c', script], {
-        env: {
-          PATH: `${tempDir}:${process.env.PATH}`,
-          INPUT_MINIMUM_PACKAGE_AGE_DAYS: '0',
-          INPUT_CHECK: input,
-          INPUT_RELEASE_BODY: unsafeDiagnostic,
-          INPUT_INSTRUCTIONS: unsafeDiagnostic,
-          CONTRACT_ARGS: argsPath,
-        },
-        encoding: 'utf8',
-      });
-      // Then
-      expect(result.status).toBe(0);
-      const args = readFileSync(argsPath, 'utf8').split('\0');
-      expect(args.includes('--check')).toBe(expectedFlag === '--check');
-      expect(args.includes('--no-check')).toBe(expectedFlag === '--no-check');
-      expect(args[args.indexOf('--release-body') + 1]).toBe(unsafeDiagnostic);
-      expect(args[args.indexOf('--instructions') + 1]).toBe(unsafeDiagnostic);
-      expect(result.stdout + result.stderr).not.toMatch(
-        /synthetic-(?:bearer|private-prompt)|::(?:add-mask|error)::/,
-      );
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+        // When
+        const result = spawnSync('bash', ['-c', script], {
+          env: {
+            PATH: `${tempDir}:${process.env.PATH}`,
+            INPUT_MINIMUM_PACKAGE_AGE_DAYS: '0',
+            INPUT_CHECK: input,
+            INPUT_HEADING_LINK_STYLE: headingStyle,
+            INPUT_FULL_CHANGELOG: fullChangelog,
+            INPUT_RELEASE_BODY: unsafeDiagnostic,
+            INPUT_INSTRUCTIONS: unsafeDiagnostic,
+            CONTRACT_ARGS: argsPath,
+          },
+          encoding: 'utf8',
+        });
+        // Then
+        if (fullChangelog === 'invalid') {
+          expect(result.status).toBe(1);
+          expect(result.stdout).toContain('Invalid full-changelog');
+          return;
+        }
+        expect(result.status).toBe(0);
+        const args = readFileSync(argsPath, 'utf8').split('\0');
+        expect(args.includes('--check')).toBe(expectedFlag === '--check');
+        expect(args.includes('--no-check')).toBe(expectedFlag === '--no-check');
+        expect(args.includes('--heading-link-style')).toBe(
+          Boolean(headingStyle),
+        );
+        if (headingStyle)
+          expect(args[args.indexOf('--heading-link-style') + 1]).toBe(
+            headingStyle,
+          );
+        expect(args.includes('--full-changelog')).toBe(
+          fullChangelogFlag === '--full-changelog',
+        );
+        expect(args.includes('--no-full-changelog')).toBe(
+          fullChangelogFlag === '--no-full-changelog',
+        );
+        expect(args[args.indexOf('--release-body') + 1]).toBe(unsafeDiagnostic);
+        expect(args[args.indexOf('--instructions') + 1]).toBe(unsafeDiagnostic);
+        expect(result.stdout + result.stderr).not.toMatch(
+          /synthetic-(?:bearer|private-prompt)|::(?:add-mask|error)::/,
+        );
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test('forwards the comparison link settings from the reusable workflow', () => {
+    const workflow = readRepoFile('.github/workflows/changelog.yaml');
+    expect(workflow).toContain(
+      'heading-link-style: ${{ inputs.heading_link_style }}',
+    );
+    expect(workflow).toContain('full-changelog: ${{ inputs.full_changelog }}');
   });
 
   test('documents every accepted environment variable', () => {

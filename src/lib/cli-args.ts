@@ -2,6 +2,7 @@ import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
 import { z } from 'zod';
 import { AUDIENCES } from '@/constants/audience.js';
+import { HEADING_LINK_STYLES } from '@/constants/changelog.js';
 
 import { CliOptionsSchema, type CliOptions } from '@/schema/cli.js';
 import { PROVIDER_NAMES, PROVIDER_OPENAI } from '@/constants/provider.js';
@@ -64,6 +65,21 @@ export async function parseCliArgs(
       type: 'string',
       choices: [...AUDIENCES],
     })
+    .option('heading-link-style', {
+      type: 'string',
+      choices: [...HEADING_LINK_STYLES],
+      describe: 'Link style for the generated version heading',
+    })
+    .option('full-changelog', {
+      // WHY: Yargs' boolean type would silently treat "--full-changelog=typo" as false.
+      coerce(value: unknown): boolean {
+        if (value === true || value === 'true') return true;
+        if (value === false || value === 'false') return false;
+        throw new ConfigError('--full-changelog expects true or false');
+      },
+      describe:
+        'Show the Full Changelog comparison line (use --no-full-changelog to hide it)',
+    })
     .option('check', { type: 'boolean' })
     .option('dry-run', { type: 'boolean' })
     .option('dry-run-json-report', { type: 'boolean' })
@@ -107,6 +123,8 @@ export async function parseCliArgs(
     instructionsFile: parsed['instructions-file'],
     output: parsed.output as OutputDestination | undefined,
     audience: parsed.audience,
+    headingLinkStyle: parsed['heading-link-style'],
+    fullChangelog: parsed['full-changelog'],
     check: parsed.check,
     dryRun: parsed['dry-run'],
     dryRunJsonReport: parsed['dry-run-json-report'],

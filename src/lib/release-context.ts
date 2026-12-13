@@ -13,7 +13,10 @@ import type { AppConfig } from '@/types/config.js';
 import type { ProviderName } from '@/types/llm.js';
 import { resolveGitHubAuth } from '@/utils/github-auth.js';
 import { normalizeReleaseName, versionFromRef } from '@/utils/version.js';
-import { escapeRegExp } from '@/utils/escape.js';
+import {
+  releaseCompareUrlPattern,
+  stripReleaseCompareReferences,
+} from '@/lib/changelog-links.js';
 import { HEAD_REF } from '@/constants/git.js';
 import { DATE_YYYY_MM_DD_LEN } from '@/constants/time.js';
 
@@ -105,21 +108,23 @@ export function resolveReleasePlan(
 }
 
 /**
- * Read the changelog and remove any existing compare link for the target version.
+ * Read the changelog and omit existing generated definitions for the target version.
  * WHY: The release section already embeds the compare link, so stale bottom links
  * must be removed before recomputing the changelog to keep reruns idempotent.
  * @param changelogPath Path to the changelog file on disk.
  * @param version Release version without the leading `v`.
+ * @param repository Current GitHub repository.
  * @returns Existing changelog text with the target version link removed.
  */
 export function prepareExistingChangelog(
   changelogPath: string,
   version: string,
+  repository: { owner: string; repo: string },
 ): string {
-  const existingChangelog = readChangelog(changelogPath);
-  return existingChangelog.replace(
-    new RegExp(`\n\\[v${escapeRegExp(version)}\\]: .*\n?`, 'g'),
-    '\n',
+  return stripReleaseCompareReferences(
+    readChangelog(changelogPath),
+    version,
+    releaseCompareUrlPattern(repository),
   );
 }
 

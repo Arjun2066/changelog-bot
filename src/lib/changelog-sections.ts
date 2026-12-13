@@ -1,7 +1,73 @@
 import { UNRELEASED_ANCHOR } from '@/constants/changelog.js';
-import { ANY_H2_HEADING_RE } from '@/constants/markdown.js';
 import { escapeRegExp } from '@/utils/escape.js';
-import { isUndefined } from '@/utils/is.js';
+import { markLinesOutsideFencedCode } from '@/utils/release-markdown.js';
+
+const H2_LINE_RE = /^ {0,3}##[ \t]+/;
+
+/** Heading text surrounding the version label and its optional inline link. */
+type VersionHeading = {
+  prefix: string;
+  destination?: string;
+  hasCustomLink: boolean;
+  suffix: string;
+};
+
+/**
+ * Read the release heading for a specific version in any supported style.
+ * @param line Changelog heading or other Markdown line.
+ * @param version Release version without the leading `v`.
+ * @returns Heading parts, or undefined when the version does not match.
+ */
+export function parseVersionHeading(
+  line: string,
+  version: string,
+): VersionHeading | undefined {
+  const label = `${/^\d/.test(version) ? 'v?' : 'v'}${escapeRegExp(version)}`;
+  const destination = String.raw`<[^>\r\n]*>|(?:\\.|[^()\\\s]|\([^()\s]*\))*`;
+  const title = String.raw`(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\)))?`;
+  // WHY: Recognize custom reference labels and nested inline links so a
+  // heading whose destination we cannot refresh still prevents duplication.
+  const customLink = String.raw`\[(?:\\.|[^\]\\\r\n])*\]|\([^\r\n]*\)`;
+  const match = new RegExp(
+    String.raw`^(?<prefix> {0,3}##[ \t]+)(?:\[(?<label>${label})\](?:\((?<destination>(?:${destination})${title})\)|(?<customLink>${customLink}))?|${label})(?<suffix>[ \t][^\r\n]*)?\r?$`,
+  ).exec(line);
+  if (!match?.groups) return undefined;
+  const {
+    prefix,
+    label: headingLabel,
+    destination: headingDestination,
+    customLink: headingLink,
+    suffix,
+  } = match.groups;
+  const hasCustomLink = Boolean(
+    headingLink &&
+    headingLink !== '[]' &&
+    headingLink.toLowerCase() !== `[${headingLabel}]`.toLowerCase(),
+  );
+  return {
+    prefix,
+    destination: headingDestination,
+    hasCustomLink,
+    suffix: suffix ?? '',
+  };
+}
+
+function collectChangelogHeadings(content: string) {
+  const lines = content.split('\n');
+  const outsideFence = markLinesOutsideFencedCode(lines);
+  const headings: { line: string; start: number }[] = [];
+  let offset = 0;
+  for (const [lineIndex, line] of lines.entries()) {
+    if (outsideFence[lineIndex] && H2_LINE_RE.test(line)) {
+      headings.push({ line: line.replace(/\r$/, ''), start: offset });
+    }
+    offset += line.length + 1;
+  }
+  return headings.map((heading, index) => ({
+    ...heading,
+    end: headings[index + 1]?.start ?? content.length,
+  }));
+}
 
 /**
  * Resolve the heading a new release section is inserted below.
@@ -9,7 +75,7 @@ import { isUndefined } from '@/utils/is.js';
  * @returns The anchor when it is an H2 heading, otherwise the Unreleased anchor.
  */
 export function resolveInsertAnchor(anchor: string): string {
-  return /^##\s/.test(anchor) ? anchor : UNRELEASED_ANCHOR;
+  return H2_LINE_RE.test(anchor) ? anchor : UNRELEASED_ANCHOR;
 }
 
 /**
@@ -31,42 +97,37 @@ export function insertSection(
   // Normalize the new section: trim outer blank lines to avoid piling up
   const normalizedSection = newSection.trim();
 
-  // WHY: Match the anchor as a full line to avoid incidental partial matches
-  // within other lines (use multiline flag to anchor with ^ and $).
-  // NOTE: Do not consume the trailing newline after the anchor line.
-  // Using a lookahead ensures we stop before a line break or end-of-input.
-  const anchorRegExp = new RegExp(
-    `^${escapeRegExp(safeAnchor)}[^\\S\\r\\n]*(?=\\r?\\n|$)`,
-    'm',
+  const headings = collectChangelogHeadings(changelog);
+  const anchorMatch = headings.find(
+    (heading) => heading.line.trimEnd() === safeAnchor.trimEnd(),
   );
-  const anchorMatch = changelog.match(anchorRegExp);
-  if (anchorMatch && !isUndefined(anchorMatch.index)) {
-    const anchorStartIndex = anchorMatch.index;
-    const anchorLine = anchorMatch[0];
-    const beforeAnchor = changelog.slice(0, anchorStartIndex);
-    const afterAnchor = changelog.slice(anchorStartIndex + anchorLine.length);
-    // Ensure exactly two newlines after anchor and before/after the inserted section
-    const afterAnchorStripped = afterAnchor.replace(/^\n+/, '');
-    return `${beforeAnchor}${anchorLine}\n\n${normalizedSection}\n\n${afterAnchorStripped}`;
+  if (anchorMatch) {
+    // WHY: The Unreleased heading stays above the new section. An explicit
+    // release anchor includes its body, which must stay attached to it.
+    const insertIndex =
+      safeAnchor.trimEnd() === UNRELEASED_ANCHOR
+        ? anchorMatch.start + anchorMatch.line.length
+        : anchorMatch.end;
+    const beforeAnchor = changelog
+      .slice(0, insertIndex)
+      .replace(/(?:\r?\n)+$/, '');
+    const afterAnchor = changelog.slice(insertIndex).replace(/^(?:\r?\n)+/, '');
+    return `${beforeAnchor}\n\n${normalizedSection}\n\n${afterAnchor}`;
   }
 
   // If anchor not found, attempt to preserve a header block (e.g. "# Changelog")
-  const existingContent = changelog.replace(/^\n+/, '');
-
-  // Find the first "## " heading which marks the start of changelog sections
-  const firstHeadingMatch = existingContent.match(ANY_H2_HEADING_RE);
-  if (!isUndefined(firstHeadingMatch?.index)) {
-    const firstHeadingIndex = firstHeadingMatch.index;
-    if (firstHeadingIndex > 0) {
-      // There is a header block before the first section
-      const header = existingContent.slice(0, firstHeadingIndex).trimEnd();
-      const rest = existingContent.slice(firstHeadingIndex).replace(/^\n+/, '');
-      return `${header}\n\n${normalizedSection}\n\n${rest}`;
-    }
-    // No header block before the first section
-    return `${normalizedSection}\n\n${existingContent}`;
+  const firstHeading = headings[0];
+  if (firstHeading) {
+    const header = changelog
+      .slice(0, firstHeading.start)
+      .replace(/^\n+/, '')
+      .trimEnd();
+    return [header, normalizedSection, changelog.slice(firstHeading.start)]
+      .filter(Boolean)
+      .join('\n\n');
   }
 
+  const existingContent = changelog.replace(/^\n+/, '');
   // No "## " sections yet; treat entire existing content as header block if present
   if (existingContent.trim() !== '') {
     return `${existingContent.trimEnd()}\n\n${normalizedSection}\n`;
@@ -86,11 +147,7 @@ export function insertSection(
  * @returns True when the version heading appears more than once.
  */
 export function hasDuplicateVersion(content: string, version: string): boolean {
-  const headingRegExp = new RegExp(
-    `^##[ \\t]+\\[v${escapeRegExp(version)}\\](?=[ \\t\\r]|$)`,
-    'gm',
-  );
-  return [...content.matchAll(headingRegExp)].length > 1;
+  return findVersionSections(content, version).length > 1;
 }
 
 /**
@@ -100,27 +157,12 @@ export function hasDuplicateVersion(content: string, version: string): boolean {
  * @returns True when the heading exists.
  */
 export function hasSection(content: string, version: string): boolean {
-  const regExp = new RegExp(`^##\\s*\\[v${escapeRegExp(version)}\\]`, 'm');
-  return regExp.test(content);
+  return findVersionSections(content, version).length > 0;
 }
 
-/**
- * Build the regular expression matching one version section, from its
- * heading line until the next version heading or end of content.
- * @param version Version (no leading "v").
- * @param flags RegExp flags; include "g" to match every occurrence.
- * @returns RegExp matching a single version section per match.
- */
-// WHY: The heading line is consumed to avoid zero-width matches that could
-// repeatedly match the same position; the body is non-greedy until the next
-// heading or EOF. Shared by single-section replacement and global removal,
-// which differ only in the flags they pass.
-function buildVersionSectionRegExp(version: string, flags: string): RegExp {
-  return new RegExp(
-    `^##\\s*\\[v${escapeRegExp(
-      version,
-    )}\\][^\\n]*\\n[\\s\\S]*?(?=^##\\s*\\[|(?![\\s\\S]))`,
-    flags,
+function findVersionHeadings(content: string, version: string) {
+  return collectChangelogHeadings(content).filter((heading) =>
+    parseVersionHeading(heading.line, version),
   );
 }
 
@@ -135,7 +177,9 @@ export function findVersionSections(
   content: string,
   version: string,
 ): string[] {
-  return content.match(buildVersionSectionRegExp(version, 'gm')) ?? [];
+  return findVersionHeadings(content, version).map(({ start, end }) =>
+    content.slice(start, end),
+  );
 }
 
 /**
@@ -151,15 +195,12 @@ export function replaceSection(
   version: string,
   newSection: string,
 ): string {
-  const regExp = buildVersionSectionRegExp(version, 'm');
-  if (!regExp.test(content)) return content;
-  return content.replace(regExp, (section) => {
-    // WHY: The match runs up to the next heading, so it includes the blank
-    // lines separating this section from the next one. Keep them, or the
-    // replacement runs straight into the following heading.
-    const separator = section.slice(section.trimEnd().length);
-    return `${newSection.trim()}${separator}`;
-  });
+  const [heading] = findVersionHeadings(content, version);
+  if (!heading) return content;
+  const section = content.slice(heading.start, heading.end);
+  // WHY: Keep the blank lines separating this section from the next one.
+  const separator = section.slice(section.trimEnd().length);
+  return `${content.slice(0, heading.start)}${newSection.trim()}${separator}${content.slice(heading.end)}`;
 }
 
 /**
@@ -170,11 +211,12 @@ export function replaceSection(
  * @returns Content with all matching sections removed and spacing normalized.
  */
 export function removeAllSections(content: string, version: string): string {
-  // WHY: Global variant of the shared section match; also collapses runs of
-  // blank lines afterwards for cleanliness.
-  const regExp = buildVersionSectionRegExp(version, 'gm');
-  return content
-    .replace(regExp, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trimStart();
+  let updated = content;
+  for (const { start, end } of findVersionHeadings(
+    content,
+    version,
+  ).reverse()) {
+    updated = updated.slice(0, start) + updated.slice(end);
+  }
+  return updated.replace(/\n{3,}/g, '\n\n').trimStart();
 }

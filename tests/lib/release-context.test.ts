@@ -113,12 +113,15 @@ describe('lib/release-context', () => {
         '## [v1.2.0]',
         '- change',
         '',
-        '[v1.2.0]: https://example.com/compare/v1.1.0...v1.2.0',
-        '[v1.1.0]: https://example.com/compare/v1.0.0...v1.1.0',
+        '[v1.2.0]: https://github.com/octo/repo/compare/v1.1.0...v1.2.0',
+        '[v1.1.0]: https://github.com/octo/repo/compare/v1.0.0...v1.1.0',
       ].join('\n'),
     );
 
-    const existing = prepareExistingChangelog('CHANGELOG.md', '1.2.0');
+    const existing = prepareExistingChangelog('CHANGELOG.md', '1.2.0', {
+      owner: 'octo',
+      repo: 'repo',
+    });
 
     expect(existing).not.toContain('[v1.2.0]:');
     expect(existing).toContain('[v1.1.0]:');
