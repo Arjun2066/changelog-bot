@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { HttpError } from '@/types/http.js';
 import { isRecord } from '@/utils/is.js';
 import { safeJsonParse } from '@/utils/json.js';
@@ -11,7 +12,9 @@ const SECONDARY_RATE_LIMIT_TEXT = /\bsecondary rate\b/i;
 // WHY: Provider calls are optional work with a deterministic fallback, so they
 // must end in bounded time. Worst case: two attempts of 60s plus one 10s wait.
 // Generation with reasoning models can be slow, so one attempt is generous.
+// A whole generation, including its own retry, shares that same 130s budget.
 const PROVIDER_ATTEMPT_TIMEOUT_MS = 60_000;
+const PROVIDER_GENERATION_BUDGET_MS = 130_000;
 const PROVIDER_MAX_ATTEMPTS = 2;
 const PROVIDER_BACKOFF_BASE_MS = 500;
 const PROVIDER_BACKOFF_MAX_MS = 10_000;
@@ -19,6 +22,9 @@ const PROVIDER_MAX_RETRY_AFTER_MS = 10_000;
 const PROVIDER_RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504, 529]);
 const RATE_LIMIT_BACKOFF_MULTIPLIER = 2;
 const SERVER_ERROR_BACKOFF_MULTIPLIER = 1.5;
+
+/** Epoch deadline shared by every provider request in one generation. */
+const providerDeadline = new AsyncLocalStorage<number>();
 
 /** Options for interpreting failed JSON requests. */
 type JsonRequestOptions = {
@@ -271,6 +277,25 @@ function providerRetryDelay(
 }
 
 /**
+ * Decide when to send the next provider attempt.
+ * @param error Failure thrown by the attempt.
+ * @param attempt Zero-based index of the attempt that just failed.
+ * @param deadline Epoch milliseconds when the shared budget runs out.
+ * @returns Delay in milliseconds before retrying, or undefined to stop.
+ */
+function nextProviderRetryDelay(
+  error: unknown,
+  attempt: number,
+  deadline: number,
+): number | undefined {
+  if (attempt + 1 >= PROVIDER_MAX_ATTEMPTS) return undefined;
+  const delay = providerRetryDelay(error, attempt);
+  // WHY: A wait that outlasts the budget leaves no time for the retry itself.
+  if (delay === undefined || Date.now() + delay >= deadline) return undefined;
+  return delay;
+}
+
+/**
  * POST JSON to an LLM provider with a per-attempt deadline and bounded retries.
  * Use only for optional provider work: GitHub calls keep `postJson` semantics.
  * @param url Target endpoint.
@@ -285,19 +310,34 @@ export async function postProviderJson<T>(
   headers: Record<string, string>,
   operation: string,
 ): Promise<T> {
+  // Outside a generation there is no shared budget, only the per-attempt one.
+  const deadline = providerDeadline.getStore() ?? Infinity;
   for (let attempt = 0; ; attempt += 1) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) throw new HttpError(operation, 'timeout');
     try {
       return await postJson<T>(url, payload, headers, operation, {
-        timeoutMs: PROVIDER_ATTEMPT_TIMEOUT_MS,
+        timeoutMs: Math.min(PROVIDER_ATTEMPT_TIMEOUT_MS, remainingMs),
       });
     } catch (error) {
-      const delay = providerRetryDelay(error, attempt);
-      if (delay === undefined || attempt + 1 >= PROVIDER_MAX_ATTEMPTS) {
-        throw error;
-      }
+      const delay = nextProviderRetryDelay(error, attempt, deadline);
+      if (delay === undefined) throw error;
       await new Promise<void>((resolve) => setTimeout(resolve, delay));
     }
   }
+}
+
+/**
+ * Run one generation, retries included, under a single provider time budget.
+ * Every `postProviderJson` call inside shares the deadline, so the whole
+ * generation ends within one provider call's worst case.
+ * @param run Generation to run.
+ * @returns Result of `run`.
+ */
+export function withProviderDeadline<T>(run: () => Promise<T>): Promise<T> {
+  // An enclosing generation keeps its own, earlier deadline.
+  if (providerDeadline.getStore() !== undefined) return run();
+  return providerDeadline.run(Date.now() + PROVIDER_GENERATION_BUDGET_MS, run);
 }
 
 /**

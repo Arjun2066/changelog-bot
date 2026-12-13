@@ -2,7 +2,12 @@ import { inspect } from 'node:util';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { HttpError } from '@/types/http.js';
 import { classifyGithubError } from '@/utils/github-error.js';
-import { getJson, postJson, postProviderJson } from '@/utils/http.js';
+import {
+  getJson,
+  postJson,
+  postProviderJson,
+  withProviderDeadline,
+} from '@/utils/http.js';
 import {
   diagnosticLeakMarkers,
   unsafeDiagnostic,
@@ -468,6 +473,63 @@ describe('provider requests', () => {
     await jest.advanceTimersByTimeAsync(10_000 + 60_000);
     await assertion;
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('requests in one generation share its 130s budget', async () => {
+    useFakeTimers();
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementationOnce((_url, init) => rejectOnAbort(init))
+      .mockImplementationOnce((_url, init) => rejectOnAbort(init))
+      .mockResolvedValueOnce(
+        new Response('', { status: 429, headers: { 'Retry-After': '10' } }),
+      )
+      .mockImplementationOnce((_url, init) => rejectOnAbort(init));
+
+    const statuses: unknown[] = [];
+    const record = (call: Promise<unknown>) =>
+      call.catch((error: HttpError) =>
+        statuses.push(error.status ?? error.category),
+      );
+    const run = withProviderDeadline(async () => {
+      // Two stalled calls spend 120s of the budget.
+      await record(callProvider());
+      await record(callProvider());
+      // A 10s Retry-After no longer fits, so the 429 is not retried.
+      await record(callProvider());
+      // The next attempt only gets the 10s that remain.
+      await record(callProvider());
+      // With the budget spent, no request is sent at all.
+      await record(callProvider());
+    });
+
+    await jest.advanceTimersByTimeAsync(129_999);
+    expect(statuses).toEqual(['timeout', 'timeout', 429]);
+    await jest.advanceTimersByTimeAsync(1);
+    await run;
+    expect(statuses).toEqual(['timeout', 'timeout', 429, 'timeout', 'timeout']);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  test('a nested generation keeps the outer deadline', async () => {
+    useFakeTimers();
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((_url, init) => rejectOnAbort(init));
+    const stall = () => callProvider().catch(() => undefined);
+
+    let settledAt: number | undefined;
+    const run = withProviderDeadline(async () => {
+      await stall();
+      await stall();
+      await withProviderDeadline(stall);
+      settledAt = Date.now();
+    });
+
+    const start = Date.now();
+    await jest.advanceTimersByTimeAsync(130_000);
+    await run;
+    expect(settledAt! - start).toBe(130_000);
   });
 
   test('GitHub requests keep a single attempt and no deadline', async () => {

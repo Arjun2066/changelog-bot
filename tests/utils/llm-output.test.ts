@@ -754,4 +754,39 @@ describe('llm-output with a failing provider transport', () => {
     );
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
+
+  test('both generation attempts share one 130s budget', async () => {
+    jest.useFakeTimers();
+    try {
+      // Every request is rate limited, then its retry stalls until aborted.
+      let calls = 0;
+      jest.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
+        calls += 1;
+        if (calls % 2 === 1) {
+          return Promise.resolve(
+            new Response('', { status: 429, headers: { 'Retry-After': '10' } }),
+          );
+        }
+        return new Promise<never>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
+        });
+      });
+
+      let result: Awaited<ReturnType<typeof failingRun>> | undefined;
+      const run = failingRun().then((value) => (result = value));
+
+      // Without a shared budget the truncated attempt would run until 140s.
+      await jest.advanceTimersByTimeAsync(129_999);
+      expect(result).toBeUndefined();
+      await jest.advanceTimersByTimeAsync(1);
+      await run;
+      expect(calls).toBe(4);
+      expect(result?.aiUsed).toBe(false);
+      expect(result?.llm.pr_body).toContain('Generated without LLM');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
