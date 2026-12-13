@@ -44,6 +44,7 @@ Alias: `@/…` → `src/` (see tsconfig.json and jest.config.cjs `moduleNameMapp
 - `pnpm dev` run the CLI from TS (`ts-node-esm`)
 - `pnpm start` run compiled CLI (`node dist/cli.js`)
 - `pnpm test` run Jest tests (`tests/**/*.test.ts`)
+- `pnpm test:coverage` run the tests with coverage and check the floors (what CI runs, see Coverage below)
 - `pnpm eval:why` run WHY extraction evaluation
 
 Handy dry-run example:
@@ -101,6 +102,27 @@ Tips:
 - Cover normal paths and edge/error cases
 - Keep helpers small and unit-testable
 
+### Coverage
+
+Run `pnpm test:coverage` (or `mise run test_coverage`). The Test workflow runs it in place of `pnpm test`, so a PR still runs the suite once.
+
+The floors are the `coverageThreshold` entries in `jest.config.cjs`. Jest checks `./src/utils/` against the files in that directory and leaves those files out of `global`, so the two entries never share a file:
+
+| Entry          | Files                      | Statements | Branches   | Functions  | Lines      |
+| -------------- | -------------------------- | ---------- | ---------- | ---------- | ---------- |
+| `./src/utils/` | files under `src/utils/`   | 93 (94.74) | 88 (89.60) | 97 (98.51) | 95 (96.29) |
+| `global`       | every other file in `src/` | 92 (93.30) | 82 (83.22) | 94 (95.57) | 93 (94.19) |
+
+Each cell is the floor, then the coverage this config measured at `be41031` (Node 24, 104 suites, 1344 tests). Each floor is that value minus one point, rounded down to a whole percent. The `All files` row in Jest's output (94.13 / 87.07 / 97.19 / 95.38) counts both groups together, so it is not what `global` is checked against.
+
+- `roots` lists `src` as well as `tests`. Without it, a source file that no test imports is left out of the report instead of counting as 0%.
+- If a change raises coverage far enough that the same rule gives a higher floor, raise it in that PR. Don't lower a floor to get a change through; if a drop is expected (code removed along with its tests, for example), say why in the PR.
+- A missed floor fails the run with exit code 1 and a line such as `Jest: Coverage for branches (87.82%) does not meet "./src/utils/" threshold (88%)`. The table above it lists every file under 100%, and `coverage/lcov-report/index.html` shows the uncovered lines.
+- The floors are for the whole suite. `pnpm test:coverage <path>` reports them as missed, so use `pnpm test <path>` for a focused run.
+- The floors catch a drop of one to two points in a group, not every lost test: a test file whose code other tests also reach can go without tripping them.
+- Coverage shows which code ran, not whether a generated changelog is right. It adds to checks like the WHY evaluation below rather than replacing them.
+- Cost: about 8 to 9 s for `pnpm test` and 9 to 13 s for `pnpm test:coverage` on the machine that measured the floors.
+
 ## WHY Extraction Evaluation
 
 The evaluation suite benchmarks the experimental Jev selection engine against a selected baseline LLM provider on labeled PR descriptions (defaulting to the 50-case benchmark in `tests/fixtures/why-corpus.json`).
@@ -140,7 +162,7 @@ Evaluation artifacts are uploaded as workflow run artifacts named `why-evaluatio
 
 1. Implement in `src/**` with small, focused changes
 2. Add/adjust tests under `tests/**` as needed
-3. `pnpm build` and `pnpm test` must pass
+3. `pnpm build` and `pnpm test:coverage` must pass (CI checks the coverage floors)
 4. Follow Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`)
 5. For PRs, include a brief rationale and, if relevant, a dry-run snippet showing `CHANGELOG.md` changes
 

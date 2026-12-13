@@ -2,8 +2,26 @@
 module.exports = {
   preset: 'ts-jest/presets/default-esm',
   collectCoverageFrom: ['src/**/*.ts'],
+  // Floors sit about one point under the coverage measured when they were
+  // set (DEVELOPER.md, Coverage). Jest checks ./src/utils/ on its own files
+  // and leaves them out of global, so global is the rest of src.
+  coverageThreshold: {
+    global: { statements: 92, branches: 82, functions: 94, lines: 93 },
+    './src/utils/': { statements: 93, branches: 88, functions: 97, lines: 95 },
+  },
+  // Jest's default reporters, except that the text table lists only files
+  // under 100% and a summary follows it.
+  coverageReporters: [
+    'clover',
+    'json',
+    'lcov',
+    ['text', { skipFull: true }],
+    'text-summary',
+  ],
   testEnvironment: 'node',
-  roots: ['<rootDir>/tests'],
+  // src is a root too, so a source file that no test imports is reported at
+  // 0% instead of being left out of coverage.
+  roots: ['<rootDir>/tests', '<rootDir>/src'],
   testMatch: ['**/*.test.ts'],
   transform: {
     '^.+\\.(ts|tsx)$': [

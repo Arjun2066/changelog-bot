@@ -24,13 +24,14 @@ mise install   # installs Node 24.22.1
 - `pnpm dev`: Run the CLI from TS (`ts-node-esm`).
 - `pnpm start`: Run compiled CLI (`node dist/cli.js`).
 - `pnpm test`: Run tests with Jest (`node --experimental-vm-modules ...`).
+- `pnpm test:coverage`: Run the tests with coverage and check the floors in `jest.config.cjs` (CI runs this).
 - `pnpm eval:why`: Run WHY extraction evaluation.
 - Dry run example: `node dist/cli.js --release-tag HEAD --release-name 0.1.0 --provider openai --dry-run` (prints updated changelog without writing/PR).
 
 ### Mise Tasks
 
 - Tools: Node `24.22.1`.
-- Tasks: `lint`, `build`, `test`, `eval_why`, `qa`.
+- Tasks: `lint`, `build`, `test`, `test_coverage`, `eval_why`, `qa`.
 
 ```sh
 mise run build       # compile TS
@@ -59,6 +60,7 @@ mise run qa          # lint + test + build + check:dist
 
 - Automated test runner: Jest with ts-jest in ESM mode (`tests/**/*.test.ts`).
 - Run the full suite with `pnpm test` (or `mise run test`).
+- CI runs `pnpm test:coverage`, which fails when coverage drops under the floors in `jest.config.cjs` (see Coverage in DEVELOPER.md). Raise a floor when coverage goes up; never lower one to make a change pass.
 - Validate CLI changes via dry runs against a repo clone:
   `node dist/cli.js --release-tag vx.y.z --release-name x.y.z --dry-run`.
 - Add tests in `tests/**` mirroring the source structure. Keep pure functions in `utils/` easy to unit test.
