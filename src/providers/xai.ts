@@ -5,7 +5,7 @@ import type { ClassifyChangesOptions } from '@/types/provider.js';
 import type { WhyExtractionInput, WhyExtractionOutput } from '@/types/why.js';
 import { outputSchema } from '@/utils/output-json-schema.js';
 import { extractJsonObject } from '@/utils/json-extract.js';
-import { postJson } from '@/utils/http.js';
+import { postProviderJson } from '@/utils/http.js';
 import { XAI_CHAT_API } from '@/constants/xai.js';
 import {
   LLM_CLASSIFY_MAX_TOKENS,
@@ -114,7 +114,7 @@ export class XAIProvider extends ProviderBase {
       response_format: { type: 'json_object' },
     } as const;
 
-    const response = await postJson<XAiChatResponse>(
+    const response = await postProviderJson<XAiChatResponse>(
       XAI_CHAT_API,
       payload,
       { Authorization: `Bearer ${this.apiKey ?? ''}` },
@@ -150,7 +150,7 @@ export class XAIProvider extends ProviderBase {
           ],
           response_format: { type: 'json_object' },
         } as const;
-        const response = await postJson<unknown>(
+        const response = await postProviderJson<unknown>(
           XAI_CHAT_API,
           payload,
           { Authorization: `Bearer ${this.apiKey}` },
@@ -185,7 +185,7 @@ export class XAIProvider extends ProviderBase {
       response_format: { type: 'json_object' },
     } as const;
 
-    const response = await postJson<XAiChatResponse>(
+    const response = await postProviderJson<XAiChatResponse>(
       XAI_CHAT_API,
       payload,
       { Authorization: `Bearer ${this.apiKey ?? ''}` },

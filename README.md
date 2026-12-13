@@ -579,6 +579,17 @@ request and error-response content. GitHub rate-limit detection uses typed
 headers and, when needed, samples up to 4 KiB of a 403 or 429 response for a
 rate-limit marker or numeric retry hint. The sample is discarded.
 
+Each provider request (OpenAI, Anthropic, Gemini, xAI) is bounded. One attempt
+may take at most 60 seconds, including reading the response body. A failed
+connection or a `408`, `429`, `500`, `502`, `503`, `504` or `529` response is
+retried once, after the server's `Retry-After` when it is at most 10 seconds,
+otherwise after an exponential backoff with jitter. A longer `Retry-After`
+fails at once so the fallback above runs. Timeouts, other `4xx` responses and
+unparseable responses are never resent, since the provider may already have
+billed the request. One generation, including its retry with truncated input,
+shares a single 130-second budget, so the fallback starts within about 130
+seconds however the provider fails. GitHub requests are not retried this way.
+
 ### Exit codes
 
 Codes `64` and `65` follow the common POSIX `sysexits` convention

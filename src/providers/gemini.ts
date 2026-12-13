@@ -9,7 +9,7 @@ import type {
 import type { WhyExtractionInput, WhyExtractionOutput } from '@/types/why.js';
 import { outputSchema } from '@/utils/output-json-schema.js';
 import { extractJsonObject } from '@/utils/json-extract.js';
-import { postJson } from '@/utils/http.js';
+import { postProviderJson } from '@/utils/http.js';
 import { GEMINI_API_BASE } from '@/constants/gemini.js';
 import {
   LLM_CLASSIFY_MAX_TOKENS,
@@ -123,7 +123,7 @@ export class GeminiProvider extends ProviderBase {
       },
     } as const;
 
-    const response = await postJson<GeminiResponse>(
+    const response = await postProviderJson<GeminiResponse>(
       buildGeminiGenerateUrl(this.modelName),
       payload,
       { 'x-goog-api-key': this.apiKey ?? '' },
@@ -163,7 +163,7 @@ export class GeminiProvider extends ProviderBase {
           },
         } as const;
 
-        const response = await postJson<GeminiResponse>(
+        const response = await postProviderJson<GeminiResponse>(
           buildGeminiGenerateUrl(this.modelName),
           payload,
           { 'x-goog-api-key': this.apiKey ?? '' },
@@ -204,7 +204,7 @@ export class GeminiProvider extends ProviderBase {
       },
     } as const;
 
-    const response = await postJson<GeminiResponse>(
+    const response = await postProviderJson<GeminiResponse>(
       buildGeminiGenerateUrl(this.modelName),
       payload,
       { 'x-goog-api-key': this.apiKey ?? '' },

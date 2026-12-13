@@ -10,9 +10,11 @@ import {
   ValidationError,
 } from '@/lib/errors.js';
 import { LLM_TRUNCATE_LIMIT } from '@/constants/prompt.js';
+import { withProviderDeadline } from '@/utils/http.js';
 
 /**
  * Generate LLM editorial output and enforce schema with a bounded retry.
+ * Both attempts, and the HTTP retries inside them, share one time budget.
  * WHY: In Phase 4, providers must return sparse editorial output matching EditorialOutputSchema.
  * Legacy full-generation output missing the required changes dictionary is rejected.
  * @param provider Provider implementation to call.
@@ -20,6 +22,13 @@ import { LLM_TRUNCATE_LIMIT } from '@/constants/prompt.js';
  * @returns Validated editorial output conforming to the schema.
  */
 export async function parseOrRetryLLMOutput(
+  provider: Provider,
+  input: LLMInput,
+): Promise<EditorialOutput> {
+  return withProviderDeadline(() => generateEditorial(provider, input));
+}
+
+async function generateEditorial(
   provider: Provider,
   input: LLMInput,
 ): Promise<EditorialOutput> {

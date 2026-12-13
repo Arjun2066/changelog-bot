@@ -5,7 +5,7 @@ import type { ClassifyChangesOptions } from '@/types/provider.js';
 import type { WhyExtractionInput, WhyExtractionOutput } from '@/types/why.js';
 import { outputSchema } from '@/utils/output-json-schema.js';
 import { extractJsonObject } from '@/utils/json-extract.js';
-import { postJson } from '@/utils/http.js';
+import { postProviderJson } from '@/utils/http.js';
 import { safeJsonParse } from '@/utils/json.js';
 import { HttpError } from '@/types/http.js';
 import { ANTHROPIC_API, ANTHROPIC_VERSION } from '@/constants/anthropic.js';
@@ -107,7 +107,7 @@ export class AnthropicProvider extends ProviderBase {
       }>;
     }
 
-    const json = await postJson<AnthropicResponse>(
+    const json = await postProviderJson<AnthropicResponse>(
       ANTHROPIC_API,
       payload,
       {
@@ -149,7 +149,7 @@ export class AnthropicProvider extends ProviderBase {
           tool_choice: { type: 'tool', name: 'return_assignments' },
         } as const;
 
-        const json = await postJson<unknown>(
+        const json = await postProviderJson<unknown>(
           ANTHROPIC_API,
           payload,
           {
@@ -191,7 +191,7 @@ export class AnthropicProvider extends ProviderBase {
       tool_choice: { type: 'tool', name: 'return_why_notes' },
     } as const;
 
-    const json = await postJson<AnthropicWhyResponse>(
+    const json = await postProviderJson<AnthropicWhyResponse>(
       ANTHROPIC_API,
       payload,
       {
