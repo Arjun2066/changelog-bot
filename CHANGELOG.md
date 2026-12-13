@@ -5,6 +5,255 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.14.0] - 2026-12-13
+
+`changelog-bot` v0.14.0 is here! 🎉
+
+Another release, another step closer to **v1.0.0**!
+
+This release focuses on making changelog generation easier to use, safer to run, and more reliable in real-world projects.
+
+We've added smarter repository detection, customizable comparison links, bounded LLM requests, and stronger automated quality checks.
+
+### What's new? 🚀
+
+#### 🔍 Your repository, automatically detected!
+
+Thanks to **@noahkhomer18**, changelog-bot can now detect your GitHub repository from the local Git `origin` remote!
+
+Previously, running changelog-bot locally required explicitly providing `REPO_FULL_NAME` or `GITHUB_REPOSITORY`.
+
+Now, when those values aren't provided, changelog-bot can infer the repository from your Git configuration.
+
+```bash
+changelog-bot --release-tag HEAD --release-name 1.0.0 --dry-run
+```
+
+Less configuration, fewer surprises!
+
+The implementation also supports common HTTPS and SSH remote formats, handles GitHub Enterprise environments, and preserves explicit configuration precedence.
+
+No unnecessary dependencies. Just a simpler developer experience!
+
+[#467](https://github.com/necoz-oss/changelog-bot/pull/467) · [#455](https://github.com/necoz-oss/changelog-bot/issues/455)
+
+#### 🔗 Make your changelog links your own!
+
+Not everyone wants the same release-note layout.
+
+Thanks to feedback from **@EffessDev**, changelog-bot now provides independent controls for release heading links and the **Full Changelog** line!
+
+Choose from three heading styles:
+
+- `reference` — A clickable heading using a Markdown reference definition.
+- `inline` — A clickable heading with the comparison URL directly embedded.
+- `plain` — A clean heading without a link.
+
+You can also show or hide the separate Full Changelog line.
+
+For example, to generate a clickable heading without additional comparison-link lines:
+
+```bash
+changelog-bot \
+  --heading-link-style inline \
+  --no-full-changelog
+```
+
+The result looks like this:
+
+```md
+## [v1.2.3](https://github.com/owner/repo/compare/v1.2.2...v1.2.3)
+
+### Added
+
+- A wonderful new feature!
+```
+
+These options are supported across the CLI, JSON configuration, composite GitHub Action, and reusable workflow.
+
+We've also strengthened Markdown preservation and regeneration safeguards, helping protect handwritten content, custom links, and existing release sections.
+
+Your changelog, your style! 🐈
+
+[#470](https://github.com/necoz-oss/changelog-bot/pull/470) · [#453](https://github.com/necoz-oss/changelog-bot/issues/453)
+
+#### ⏱️ LLM requests that know when to stop!
+
+Thanks to **@LakBud**, changelog-bot now has bounded HTTP requests and controlled retries for supported LLM providers.
+
+Previously, a stalled provider response could leave changelog generation waiting indefinitely.
+
+Now:
+
+- Each HTTP attempt has a 60-second timeout, including response-body reading.
+- Transient failures can be retried once with bounded backoff.
+- Retry-After headers are respected within the retry policy.
+- Generation retries share a 130-second provider time budget.
+- Timeouts aren't automatically resent, helping avoid unnecessary duplicate billing.
+
+When provider generation fails, changelog-bot can continue with its deterministic fallback, unless strict error handling is enabled.
+
+The best part?
+
+**No new runtime dependencies!**
+
+OpenAI, Anthropic, Gemini, and xAI integrations benefit from these improvements, while existing GitHub authentication behavior remains unchanged.
+
+[#469](https://github.com/necoz-oss/changelog-bot/pull/469) · [#457](https://github.com/necoz-oss/changelog-bot/issues/457)
+
+### Stronger foundations! 🛡️
+
+#### 🧪 Coverage is now enforced in CI
+
+Another excellent contribution from **@noahkhomer18**!
+
+Having lots of tests is great, but we also want to catch meaningful coverage regressions before merging changes.
+
+Our CI now enforces measured coverage thresholds, with separate checks for `src/utils` and the remaining source files.
+
+The improvements include:
+
+- Coverage thresholds based on actual baseline measurements.
+- Detection of previously unreported, untested source files.
+- Clearer coverage diagnostics.
+- A single test-suite execution in CI.
+- Documentation for maintaining and improving coverage over time.
+
+We aren't treating coverage as a substitute for correctness. It's one more safeguard alongside our existing tests and real-world evaluation work.
+
+[#471](https://github.com/necoz-oss/changelog-bot/pull/471) · [#460](https://github.com/necoz-oss/changelog-bot/issues/460)
+
+#### 🔐 Safer dependencies and GitHub Actions
+
+Security and maintainability matter, especially for tools that run inside CI pipelines.
+
+This release also strengthens our development and automation infrastructure:
+
+- Pinned external GitHub Actions to immutable commit SHAs.
+- Kept automated dependency update support.
+- Updated vulnerable transitive dependencies.
+
+These changes help make our workflows more predictable and reduce unnecessary supply-chain exposure.
+
+[#466](https://github.com/necoz-oss/changelog-bot/pull/466) · [#468](https://github.com/necoz-oss/changelog-bot/pull/468)
+
+#### Thank you, contributors! 💚
+
+A huge thank you to everyone who helped make v0.14.0 possible!
+
+This release brought together new features, important reliability improvements, thoughtful refactoring, stronger tests, and valuable real-world feedback.
+
+And behind every improvement, there's someone who took the time to make things better. 😸
+
+- **[@noahkhomer18](https://github.com/noahkhomer18)** — For smarter repository detection, coverage regression gates, dependency classification improvements, and thorough testing. Your consistent attention to edge cases and long-term reliability continues to make changelog-bot stronger!
+
+- **[@kushal1o1](https://github.com/kushal1o1)** — For the important Unreleased migration improvements! Preserving handwritten entries, merging categories correctly, and keeping release content intact are essential for trustworthy changelogs. Thank you for tackling such a meaningful part of the project!
+
+- **[@kalongol](https://github.com/kalongol)** — For improving audience filtering, strengthening PR metadata regression coverage, and making our output-mode documentation clearer. Your contributions have helped simplify both the codebase and the developer experience!
+
+- **[@LakBud](https://github.com/LakBud)** — For making LLM provider requests safer and more predictable with bounded retries, timeouts, and a shared generation deadline. I especially appreciate your thoughtful responses to review feedback and the additional regression tests!
+
+- **[@naheel0](https://github.com/naheel0)** — For making changelog-bot easier to get started with! The no-AI GitHub Actions quick start and improved troubleshooting guidance help developers understand and adopt the tool with less friction.
+
+- **[@Prachi-Sharnagat](https://github.com/Prachi-Sharnagat)** — For expanding dependency-update classification tests and uncovering an edge case that led to a follow-up fix. Great testing doesn't just catch regressions; it helps us discover what needs improving!
+
+- **[@Divyanshgupta2580](https://github.com/Divyanshgupta2580)** — For strengthening dry-run JSON report coverage and helping ensure audience exclusions are reported correctly.
+
+- **[@lb1192176991-lab](https://github.com/lb1192176991-lab)** — For simplifying shared diagnostic types while preserving our existing public behavior. Small, focused improvements like this help keep the codebase maintainable!
+
+- **[@EffessDev](https://github.com/EffessDev)** — For sharing valuable real-world feedback from ReptClip that inspired our customizable comparison-link options. Your feedback helped turn a practical use case into a feature everyone can benefit from!
+
+- **[@nyaomaru](https://github.com/nyaomaru)** —  It's me 😸
+
+And thank you to everyone who opened issues, reviewed pull requests, shared ideas, or helped us spot problems.
+
+Whether it's a major feature, a carefully written test, a documentation improvement, or a single useful suggestion, **every contribution matters**.
+
+We're building this together, one improvement at a time.
+
+**Small. Simple. Useful.** 💚🐈
+
+### What's next? 👀
+
+We're continuing toward **v1.0.0**, but we're not rushing it.
+
+Our next priorities include:
+
+- Improving deterministic changelog classification accuracy.
+- Strengthening WHY extraction and evidence-based output.
+- Expanding real-world repository evaluations.
+- Finalizing public API compatibility and release automation.
+- Making changelog-bot even easier to adopt.
+
+Follow our progress in the [[v1 release tracker](https://github.com/necoz-oss/changelog-bot/issues/409)](https://github.com/necoz-oss/changelog-bot/issues/409).
+
+The goal isn't just to generate changelogs faster.
+
+It's to generate changelogs that developers can actually trust.
+
+Happy changelogging! 🚀
+
+---
+
+### Added
+
+- infer the repository from the origin remote by @noahkhomer18 in [#467](https://github.com/necoz-oss/changelog-bot/pull/467)
+  - Why: Infer repository identity from Git remote to simplify local execution and avoid manual setup.
+- make release comparison links configurable by @nyaomaru in [#470](https://github.com/necoz-oss/changelog-bot/pull/470)
+  - Why: Make the visibility of generated comparison links configurable to accommodate user preferences for changelog presentation.
+
+### Fixed
+
+- recognize the singular dependency scope by @noahkhomer18 in [#449](https://github.com/necoz-oss/changelog-bot/pull/449)
+  - Why: Fix the regex to correctly match the singular 'dependency' scope, which was previously not recognized.
+- stabilize release comparison links by @nyaomaru in [#454](https://github.com/necoz-oss/changelog-bot/pull/454)
+  - Why: Stabilize version-specific comparison links to avoid including commits not part of the release due to HEAD being a moving reference.
+- bound and sanitize provider error diagnostics by @nyaomaru in [#464](https://github.com/necoz-oss/changelog-bot/pull/464)
+- move existing Unreleased entries into the new release by @kushal1o1 in [#451](https://github.com/necoz-oss/changelog-bot/pull/451)
+  - Why: Move existing Unreleased entries into the new release section to maintain order and avoid duplicate headings.
+- patch vulnerable transitive dependencies by @nyaomaru in [#468](https://github.com/necoz-oss/changelog-bot/pull/468)
+- bound provider requests with deadlines and one retry by @LakBud in [#469](https://github.com/necoz-oss/changelog-bot/pull/469)
+
+### Changed
+
+- reuse shared dry-run report field types (#434) by @lb1192176991-lab in [#435](https://github.com/necoz-oss/changelog-bot/pull/435)
+- partition release changes in a single pass by @kalongol in [#442](https://github.com/necoz-oss/changelog-bot/pull/442)
+  - Why: Refactor to ensure each release change is examined exactly once instead of scanning twice, preventing potential drift.
+
+### Docs
+
+- 0.13.1 by @github-actions[bot] in [#427](https://github.com/necoz-oss/changelog-bot/pull/427)
+- add a minimal no-AI GitHub Actions quick start by @naheel0 in [#432](https://github.com/necoz-oss/changelog-bot/pull/432)
+- troubleshoot empty and audience-filtered changelogs by @naheel0 in [#440](https://github.com/necoz-oss/changelog-bot/pull/440)
+- complete output-mode comparison and permissions guidance by @kalongol in [#444](https://github.com/necoz-oss/changelog-bot/pull/444)
+
+### Test
+
+- cover audience exclusions in dry-run JSON reports by @Divyanshgupta2580 in [#431](https://github.com/necoz-oss/changelog-bot/pull/431)
+- cover repeated and overlapping PR metadata by @kalongol in [#443](https://github.com/necoz-oss/changelog-bot/pull/443)
+- pin mixed exclusion reasons and their order by @noahkhomer18 in [#446](https://github.com/necoz-oss/changelog-bot/pull/446)
+- expand dependency update title edge-case coverage by @Prachi-Sharnagat in [#447](https://github.com/necoz-oss/changelog-bot/pull/447)
+- enforce measured coverage floors in PR CI by @noahkhomer18 in [#471](https://github.com/necoz-oss/changelog-bot/pull/471)
+
+### Chore
+
+- bump the minor-and-patch group with 5 updates by @dependabot[bot] in [#465](https://github.com/necoz-oss/changelog-bot/pull/465)
+- pin external GitHub Actions to commit SHAs by @nyaomaru in [#466](https://github.com/necoz-oss/changelog-bot/pull/466)
+- Release: 0.14.0 by @github-actions[bot] in [#472](https://github.com/necoz-oss/changelog-bot/pull/472)
+
+### New Contributors
+
+* @Divyanshgupta2580 made their first contribution in https://github.com/necoz-oss/changelog-bot/pull/431
+* @naheel0 made their first contribution in https://github.com/necoz-oss/changelog-bot/pull/432
+* @lb1192176991-lab made their first contribution in https://github.com/necoz-oss/changelog-bot/pull/435
+* @kalongol made their first contribution in https://github.com/necoz-oss/changelog-bot/pull/443
+* @Prachi-Sharnagat made their first contribution in https://github.com/necoz-oss/changelog-bot/pull/447
+* @kushal1o1 made their first contribution in https://github.com/necoz-oss/changelog-bot/pull/451
+* @LakBud made their first contribution in https://github.com/necoz-oss/changelog-bot/pull/469
+
+[v0.14.0]: https://github.com/necoz-oss/changelog-bot/compare/v0.13.1...v0.14.0
+**Full Changelog**: https://github.com/necoz-oss/changelog-bot/compare/v0.13.1...v0.14.0
+
 ## [v0.13.1] - 2026-12-05
 
 `changelog-bot` v0.13.1 is here! 🎉
