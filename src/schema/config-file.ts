@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { PROVIDER_NAMES } from '@/constants/provider.js';
 import { OUTPUT_DESTINATIONS } from '@/constants/delivery.js';
 import { AUDIENCES } from '@/constants/audience.js';
+import { HEADING_LINK_STYLES } from '@/constants/changelog.js';
 /**
  * Runtime validation for optional JSON config files.
  * WHY: Config files are a public surface, so reject unknown keys early instead
@@ -52,10 +53,24 @@ export const CliConfigFileSchema = z
       .enum(AUDIENCES)
       .optional()
       .describe('Audience for generated changelog content (all|user).'),
+    headingLinkStyle: z
+      .enum(HEADING_LINK_STYLES)
+      .optional()
+      .describe(
+        'Link style for the generated version heading (reference|inline|plain).',
+      ),
+    fullChangelog: z
+      .boolean()
+      .optional()
+      .describe(
+        'Show the Full Changelog comparison line in the generated release.',
+      ),
     check: z
       .boolean()
       .optional()
-      .describe('Exit non-zero when the CHANGELOG differs from generated content.'),
+      .describe(
+        'Exit non-zero when the CHANGELOG differs from generated content.',
+      ),
     dryRun: z
       .boolean()
       .optional()

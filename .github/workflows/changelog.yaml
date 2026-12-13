@@ -32,6 +32,14 @@ on:
       audience:
         required: false
         type: string
+      heading_link_style:
+        description: 'Link style for the generated version heading (reference|inline|plain)'
+        required: false
+        type: string
+      full_changelog:
+        description: "Show the Full Changelog comparison line ('true' or 'false')"
+        required: false
+        type: string
       instructions:
         required: false
         type: string
@@ -151,6 +159,8 @@ jobs:
           instructions-file: ${{ inputs.instructions_file }}
           output: ${{ inputs.output }}
           audience: ${{ inputs.audience }}
+          heading-link-style: ${{ inputs.heading_link_style }}
+          full-changelog: ${{ inputs.full_changelog }}
           npm-version: ${{ inputs.npm_version }}
           minimum-package-age-days: ${{ inputs.minimum_package_age_days }}
           check: ${{ inputs.check }}

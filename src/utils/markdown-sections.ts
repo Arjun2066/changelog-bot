@@ -2,6 +2,7 @@ import {
   BULLET_PREFIX_RE,
   H3_SUBHEADER_CAPTURE_RE,
 } from '@/constants/markdown.js';
+import { markLinesOutsideFencedCode } from '@/utils/release-markdown.js';
 
 /** Parsed markdown section headed by an H3 (`###`) line. */
 export type MarkdownSectionBlock = {
@@ -42,12 +43,13 @@ export function splitMarkdownSections(
   markdown: string,
 ): MarkdownSectionDocument {
   const lines = markdown.split('\n');
+  const outsideFence = markLinesOutsideFencedCode(lines);
   const preamble: string[] = [];
   const sections: MarkdownSectionBlock[] = [];
   let currentSection: MarkdownSectionBlock | null = null;
 
-  for (const line of lines) {
-    const heading = parseMarkdownSectionName(line);
+  for (const [index, line] of lines.entries()) {
+    const heading = outsideFence[index] && parseMarkdownSectionName(line);
     if (heading) {
       if (currentSection) sections.push(currentSection);
       currentSection = { headingLine: line, name: heading, lines: [] };
@@ -135,5 +137,14 @@ export function renderMarkdownSections(
     output.push(section.headingLine);
     output.push(...section.lines);
   }
-  return output.join('\n').replace(/\n{3,}/g, '\n\n');
+  const outsideFence = markLinesOutsideFencedCode(output);
+  return output
+    .filter((line, index) => {
+      if (line !== '' || !outsideFence[index]) return true;
+      // At document edges two empty lines represent the original two newlines.
+      return (
+        output[index - 1] !== '' || index === 1 || index === output.length - 1
+      );
+    })
+    .join('\n');
 }

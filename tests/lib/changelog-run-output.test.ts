@@ -1,6 +1,7 @@
 import { describe, expect, jest, test } from '@jest/globals';
 import { PROVIDER_OPENAI } from '@/constants/provider.js';
 import { finalizeChangelogRunOutput } from '@/lib/changelog-run-output.js';
+import { finalizeChangelogUpdate } from '@/lib/changelog-update.js';
 import { ChangelogConflictError } from '@/lib/errors.js';
 import type { ChangelogRunDependencies } from '@/lib/changelog-run.js';
 import type { CliOptions } from '@/schema/cli.js';
@@ -155,9 +156,10 @@ describe('finalizeChangelogRunOutput', () => {
   function runWithFinalizer(
     finalizeChangelogUpdate: ChangelogRunDependencies['finalizeChangelogUpdate'],
     enrichedLlm: LLMOutput,
+    options: Partial<CliOptions> = {},
   ) {
     return finalizeChangelogRunOutput({
-      cli,
+      cli: { ...cli, ...options },
       llm: initialLlm,
       changelogAiUsed: true,
       provider,
@@ -181,6 +183,32 @@ describe('finalizeChangelogRunOutput', () => {
       },
     });
   }
+
+  test('applies the link policy again when WHY enrichment rebuilds the section', async () => {
+    const enrichedLlm = {
+      ...initialLlm,
+      new_section_markdown: [
+        '## [v1.2.3] - 2026-04-10',
+        '',
+        '- feature',
+        '  - Why: useful context',
+        '',
+        '[v1.2.3]: https://github.com/octo/repo/compare/v1.2.2...HEAD',
+        '**Full Changelog**: https://github.com/octo/repo/compare/v1.2.2...HEAD',
+      ].join('\n'),
+    };
+    const result = await runWithFinalizer(
+      finalizeChangelogUpdate,
+      enrichedLlm,
+      {
+        headingLinkStyle: 'plain',
+        fullChangelog: false,
+      },
+    );
+    expect(result.llm.new_section_markdown).toBe(
+      '## v1.2.3 - 2026-04-10\n\n- feature\n  - Why: useful context\n',
+    );
+  });
 
   test('fails with a conflict when the final finalization conflicts', async () => {
     const finalizeChangelogUpdate = jest.fn<

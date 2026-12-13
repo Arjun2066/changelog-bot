@@ -478,6 +478,74 @@ describe('changelog check mode with real generation and finalization', () => {
     }
   });
 
+  test('applies one comparison link policy to every destination and check mode', async () => {
+    const appConfig = createMockAppConfig();
+    const temp = createTempChangelog(previousRelease);
+    const presentation = {
+      headingLinkStyle: 'inline',
+      fullChangelog: false,
+    } as const;
+    async function run(
+      cli: Partial<CliOptions>,
+      overrides: Parameters<typeof createChangelogRunDeps>[0] = {},
+      log = jest.fn<(message: string) => void>(),
+    ) {
+      const deps = createRealRunDeps(temp.changelogPath, overrides);
+      await executeChangelogRun({
+        cli: createReleaseCli(temp.changelogPath, {
+          ...presentation,
+          releaseBody: [
+            "## What's Changed",
+            '- add export support',
+            '',
+            '**Full Changelog**: https://github.com/octo/repo/compare/v1.2.2...HEAD',
+          ].join('\n'),
+          ...cli,
+        }),
+        appConfig,
+        log,
+        deps,
+      });
+      return deps;
+    }
+
+    try {
+      const preview = jest.fn<(message: string) => void>();
+      await run({ dryRun: true }, {}, preview);
+      await run({ output: 'file' }, { writeChangelog });
+      const generated = readFileSync(temp.changelogPath, 'utf8');
+      expect(preview).toHaveBeenCalledWith(generated);
+      expect(generated).toContain(
+        '## [v1.2.3](https://github.com/octo/repo/compare/v1.2.2...v1.2.3)',
+      );
+      expect(generated).not.toContain('**Full Changelog**:');
+      expect(generated).not.toContain('[v1.2.3]:');
+      expect(generated).not.toContain('...HEAD');
+
+      await run({ check: true });
+      await expect(
+        run({ check: true, headingLinkStyle: 'plain' }),
+      ).rejects.toThrow('is out of date');
+      const stdout = await run({ output: 'stdout' });
+      const releaseOnly = generated
+        .slice(
+          generated.indexOf('## [v1.2.3]'),
+          generated.indexOf('## [v1.2.2]'),
+        )
+        .trim();
+      expect(stdout.writeStdout).toHaveBeenCalledWith(`${releaseOnly}\n`);
+
+      const pullRequest = await run({ output: 'pull-request' });
+      expect(pullRequest.writeChangelog).toHaveBeenCalledWith(
+        temp.changelogPath,
+        generated,
+      );
+      expect(pullRequest.createPR).toHaveBeenCalledTimes(1);
+    } finally {
+      rmSync(temp.directory, { recursive: true, force: true });
+    }
+  });
+
   test('reports a conflict when checking right after an Unreleased migration', async () => {
     const appConfig = createMockAppConfig();
     const temp = createTempChangelog(

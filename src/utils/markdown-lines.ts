@@ -1,5 +1,6 @@
 import { LINK_REFERENCE_DEFINITION_RE } from '@/constants/markdown.js';
 import { FULL_CHANGELOG_RE } from '@/constants/release.js';
+import { markLinesOutsideFencedCode } from '@/utils/release-markdown.js';
 
 /** Lines of a block split into content and its trailing reference lines. */
 export type TrailingReferenceSplit = {
@@ -33,8 +34,10 @@ export function trimBlankEdges(lines: string[]): string[] {
 export function splitTrailingReferences(
   lines: string[],
 ): TrailingReferenceSplit {
+  const outsideFence = markLinesOutsideFencedCode(lines);
   let referenceStart = lines.length;
   while (referenceStart > 0) {
+    if (!outsideFence[referenceStart - 1]) break;
     const line = lines[referenceStart - 1];
     const isReferenceLine =
       !line.trim() ||

@@ -5,6 +5,7 @@ import {
   replaceSection,
   removeAllSections,
   hasDuplicateVersion,
+  insertSection,
 } from '@/lib/changelog.js';
 
 test('hasSection detects presence by version heading', () => {
@@ -77,6 +78,28 @@ test('hasDuplicateVersion detects duplicate headings with CRLF line endings', ()
 
   expect(hasDuplicateVersion(content, '1.1.0')).toBe(true);
 });
+
+test.each([
+  '## [v1.1.0] - 2026-12-01',
+  '## [v1.1.0](https://example.com/v1.1.0) - 2026-12-01',
+  '## v1.1.0 - 2026-12-01',
+])(
+  'uses %s as a version heading and insertion anchor outside fenced code',
+  (heading) => {
+    const section = `${heading}\n\n- existing entry`;
+    const example = `\`\`\`md\n${heading}\n\`\`\``;
+    const older = '## v1.0.0\n\n- previous entry';
+    const current = `${example}\n\n${section}\n\n${older}\n`;
+    const generated = '## v1.0.1\n\n- new entry';
+
+    expect(hasSection(current, '1.1.0')).toBe(true);
+    expect(hasDuplicateVersion(current, '1.1.0')).toBe(false);
+    expect(hasDuplicateVersion(`${current}\n## [v1.1.0]`, '1.1.0')).toBe(true);
+    expect(insertSection(current, heading, generated)).toBe(
+      `${example}\n\n${section}\n\n${generated}\n\n${older}\n`,
+    );
+  },
+);
 
 test('removeAllSections deletes duplicates and normalizes spacing', () => {
   const v = '2.0.0';

@@ -147,6 +147,21 @@ export function filterOutsideFencedCode(
   });
 }
 
+/**
+ * Close a fence left open at the end of imported release notes before appending Markdown.
+ * @param markdown Generated release section before appending its footer.
+ * @returns Section with any unterminated fence closed, preserving its contents.
+ */
+export function closeUnterminatedFence(markdown: string): string {
+  let openFence: OpenCodeFence | undefined;
+  for (const line of markdown.split('\n')) {
+    openFence = trackCodeFence(line, openFence).openFence;
+  }
+  if (!openFence) return markdown;
+  const separator = markdown.endsWith('\n') ? '' : '\n';
+  return `${markdown}${separator}${openFence.marker.repeat(openFence.length)}`;
+}
+
 function normalizeReleaseHeadingLine(line: string): string {
   if (ATX_HEADING_RE.test(line)) return line;
 

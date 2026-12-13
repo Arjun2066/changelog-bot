@@ -15,6 +15,11 @@ import {
   DEFAULT_WHY_MAX_PRS,
 } from '@/constants/why.js';
 import { AUDIENCES, DEFAULT_AUDIENCE } from '@/constants/audience.js';
+import {
+  DEFAULT_FULL_CHANGELOG,
+  DEFAULT_HEADING_LINK_STYLE,
+  HEADING_LINK_STYLES,
+} from '@/constants/changelog.js';
 /**
  * Runtime validation for CLI options after yargs parsing.
  * WHY: Ensures consistent shapes and supported values across the app.
@@ -33,6 +38,10 @@ export const CliOptionsSchema = z
     instructionsFile: z.string().optional(),
     output: z.enum(OUTPUT_DESTINATIONS).default(DEFAULT_OUTPUT_DESTINATION),
     audience: z.enum(AUDIENCES).default(DEFAULT_AUDIENCE),
+    headingLinkStyle: z
+      .enum(HEADING_LINK_STYLES)
+      .default(DEFAULT_HEADING_LINK_STYLE),
+    fullChangelog: z.boolean().default(DEFAULT_FULL_CHANGELOG),
     check: z.boolean().default(false),
     dryRun: z.boolean().default(false),
     dryRunJsonReport: z.boolean().default(false),

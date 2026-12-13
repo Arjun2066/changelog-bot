@@ -21,12 +21,7 @@
     "provider": {
       "description": "LLM provider.",
       "type": "string",
-      "enum": [
-        "openai",
-        "anthropic",
-        "gemini",
-        "xai"
-      ]
+      "enum": ["openai", "anthropic", "gemini", "xai"]
     },
     "releaseTag": {
       "description": "Git ref (tag or HEAD) to generate the release for.",
@@ -56,19 +51,21 @@
     "output": {
       "description": "Changelog delivery destination (pull-request|file|stdout).",
       "type": "string",
-      "enum": [
-        "pull-request",
-        "file",
-        "stdout"
-      ]
+      "enum": ["pull-request", "file", "stdout"]
     },
     "audience": {
       "description": "Audience for generated changelog content (all|user).",
       "type": "string",
-      "enum": [
-        "all",
-        "user"
-      ]
+      "enum": ["all", "user"]
+    },
+    "headingLinkStyle": {
+      "description": "Link style for the generated version heading (reference|inline|plain).",
+      "type": "string",
+      "enum": ["reference", "inline", "plain"]
+    },
+    "fullChangelog": {
+      "description": "Show the Full Changelog comparison line in the generated release.",
+      "type": "boolean"
     },
     "check": {
       "description": "Exit non-zero when the CHANGELOG differs from generated content.",
@@ -101,10 +98,7 @@
     "whyEngine": {
       "description": "WHY engine (`jev` is experimental).",
       "type": "string",
-      "enum": [
-        "llm",
-        "jev"
-      ]
+      "enum": ["llm", "jev"]
     },
     "whyMaxPrs": {
       "description": "Maximum PRs to inspect for WHY extraction.",
@@ -121,11 +115,7 @@
     "whyConfidence": {
       "description": "Minimum WHY confidence.",
       "type": "string",
-      "enum": [
-        "low",
-        "medium",
-        "high"
-      ]
+      "enum": ["low", "medium", "high"]
     },
     "whyLabel": {
       "description": "Label rendered before WHY notes.",

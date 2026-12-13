@@ -13,7 +13,11 @@ import type { AppConfig } from '@/types/config.js';
 import type { ProviderName } from '@/types/llm.js';
 import { resolveGitHubAuth } from '@/utils/github-auth.js';
 import { normalizeReleaseName, versionFromRef } from '@/utils/version.js';
-import { escapeRegExp } from '@/utils/escape.js';
+import {
+  releaseCompareUrlPattern,
+  stripReleaseCompareReferences,
+  usesReleaseReference,
+} from '@/lib/changelog-links.js';
 import { HEAD_REF } from '@/constants/git.js';
 import { DATE_YYYY_MM_DD_LEN } from '@/constants/time.js';
 
@@ -105,21 +109,25 @@ export function resolveReleasePlan(
 }
 
 /**
- * Read the changelog and remove any existing compare link for the target version.
- * WHY: The release section already embeds the compare link, so stale bottom links
- * must be removed before recomputing the changelog to keep reruns idempotent.
+ * Read the changelog and omit unused generated definitions for the target version.
  * @param changelogPath Path to the changelog file on disk.
  * @param version Release version without the leading `v`.
- * @returns Existing changelog text with the target version link removed.
+ * @param repository Current GitHub repository.
+ * @param release Refs selected for the target release, when known.
+ * @returns Existing changelog context with definitions still needed by prose.
  */
 export function prepareExistingChangelog(
   changelogPath: string,
   version: string,
+  repository: { owner: string; repo: string },
+  release?: { prevRef: string; releaseRef: string },
 ): string {
-  const existingChangelog = readChangelog(changelogPath);
-  return existingChangelog.replace(
-    new RegExp(`\n\\[v${escapeRegExp(version)}\\]: .*\n?`, 'g'),
-    '\n',
+  const existing = readChangelog(changelogPath);
+  if (usesReleaseReference(existing, version)) return existing;
+  return stripReleaseCompareReferences(
+    existing,
+    version,
+    releaseCompareUrlPattern(repository, release && { ...release, version }),
   );
 }
 
