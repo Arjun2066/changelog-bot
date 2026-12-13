@@ -39,11 +39,15 @@ export function parseVersionHeading(
     customLink: headingLink,
     suffix,
   } = match.groups;
-  const hasCustomLink = Boolean(
-    headingLink &&
-    headingLink !== '[]' &&
-    headingLink.toLowerCase() !== `[${headingLabel}]`.toLowerCase(),
-  );
+  // WHY: An unprefixed reference heading can resolve through an authored
+  // label such as [1.2.3], which the generated [v1.2.3] definition never owns.
+  const hasCustomLink =
+    (headingLabel === version && headingDestination === undefined) ||
+    Boolean(
+      headingLink &&
+      headingLink !== '[]' &&
+      headingLink.toLowerCase() !== `[${headingLabel}]`.toLowerCase(),
+    );
   return {
     prefix,
     destination: headingDestination,

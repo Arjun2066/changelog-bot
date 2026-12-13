@@ -123,13 +123,17 @@ export function keepTrailingReferences(
   const generatedReferences = new Set(
     splitTrailingReferences(generatedSection.split('\n')).references,
   );
-  const keptReferences = splitTrailingReferences(
-    existingSection.split('\n'),
-  ).references.filter(
-    (line) =>
-      line.trim() &&
-      !generatedReferences.has(line.replace(TRAILING_CARRIAGE_RETURN_RE, '')) &&
-      !isGeneratedReferenceLine(line, compareReferenceRegExp, compareUrl),
+  // WHY: Blank lines between retained blocks keep definitions from being
+  // absorbed into the preceding Full Changelog paragraph.
+  const keptReferences = trimBlankEdges(
+    splitTrailingReferences(existingSection.split('\n')).references.filter(
+      (line) =>
+        !line.trim() ||
+        (!generatedReferences.has(
+          line.replace(TRAILING_CARRIAGE_RETURN_RE, ''),
+        ) &&
+          !isGeneratedReferenceLine(line, compareReferenceRegExp, compareUrl)),
+    ),
   );
   if (!keptReferences.length) return generatedSection;
   return `${generatedSection.trimEnd()}\n\n${keptReferences.join('\n')}\n`;

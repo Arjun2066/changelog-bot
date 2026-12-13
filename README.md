@@ -246,9 +246,10 @@ visible comparison link below the release notes.
 The settings apply to the generated release in file, stdout, pull-request,
 dry-run, and check modes. Rerunning the same release can refresh its heading and
 generated links when its content still matches. A hand-edited entry or a custom
-heading link can trigger a regeneration conflict. Existing unrelated
-link definitions are preserved. If a custom definition already uses the version's
-label, use `inline` or `plain` to avoid a reference-label conflict.
+heading link can trigger a regeneration conflict. Existing unrelated link
+definitions and version references still used by release notes are preserved.
+If a custom definition already uses the version's label, use `inline` or
+`plain` to avoid a reference-label conflict.
 
 ### Generate changelog for a tagged release
 

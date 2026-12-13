@@ -127,6 +127,31 @@ describe('lib/release-context', () => {
     expect(existing).toContain('[v1.1.0]:');
   });
 
+  test.each([
+    [
+      'a version reference used by a previous release',
+      '# Changelog\n\n## [v1.1.0]\n\n- See [the next release][v1.2.0].\n',
+      'https://github.com/octo/repo/compare/v1.1.0...HEAD',
+    ],
+    [
+      'a handwritten comparison for a different range in the same repository',
+      '# Changelog\n',
+      'https://github.com/octo/repo/compare/v0.4.0...v0.5.0',
+    ],
+  ])('retains %s for finalization', (_description, body, destination) => {
+    const markdown = `${body}\n[v1.2.0]: ${destination}\n`;
+    readChangelog.mockReturnValue(markdown);
+
+    expect(
+      prepareExistingChangelog(
+        'CHANGELOG.md',
+        '1.2.0',
+        { owner: 'octo', repo: 'repo' },
+        { prevRef: 'v1.1.0', releaseRef: 'v1.2.0' },
+      ),
+    ).toBe(markdown);
+  });
+
   test('resolves GitHub auth and provider-key availability', async () => {
     resolveGitHubAuth.mockResolvedValue({ token: 'gh-token', source: 'pat' });
 

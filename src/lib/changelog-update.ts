@@ -2,6 +2,7 @@ import {
   ensureCompareLinks,
   releaseCompareUrlPattern,
   stripReleaseCompareReferences,
+  usesReleaseReference,
   versionReferencePattern,
 } from '@/lib/changelog-links.js';
 import {
@@ -12,6 +13,7 @@ import type { LLMOutput } from '@/types/llm.js';
 import { postprocessSection } from '@/utils/section-postprocess.js';
 import { sanitizeLLMOutput } from '@/utils/sanitize.js';
 import {
+  closeUnterminatedFence,
   filterOutsideFencedCode,
   markLinesOutsideFencedCode,
 } from '@/utils/release-markdown.js';
@@ -68,6 +70,7 @@ function renderReleaseLinks(
   compareLine: string,
   compareUrl: string,
   presentation: ReleaseLinkPresentation,
+  keepReference: boolean,
 ): string {
   const {
     headingLinkStyle = DEFAULT_HEADING_LINK_STYLE,
@@ -92,10 +95,13 @@ function renderReleaseLinks(
   }
 
   const footer = [
-    ...(headingLinkStyle === 'reference' ? [compareLine] : []),
+    ...(headingLinkStyle === 'reference' || keepReference ? [compareLine] : []),
     ...(fullChangelog ? [`**Full Changelog**: ${compareUrl}`] : []),
   ];
-  const section = lines.join('\n').replace(/(?:\r?\n[ \t]*)+$/, '');
+  const section = closeUnterminatedFence(lines.join('\n')).replace(
+    /(?:\r?\n[ \t]*)+$/,
+    '',
+  );
   // WHY: CommonMark cannot start a reference definition in a paragraph or list
   // item. A blank line separates the footer from the preceding content.
   return footer.length
@@ -125,7 +131,7 @@ export function finalizeChangelogUpdate(
   } = params;
 
   const finalizedLlm = sanitizeLLMOutput(params.llm) as LLMOutput;
-  finalizedLlm.new_section_markdown = postprocessSection(
+  const section = postprocessSection(
     finalizedLlm.new_section_markdown,
     titleToPr,
     { owner, repo },
@@ -140,24 +146,36 @@ export function finalizeChangelogUpdate(
     existing,
   });
 
-  finalizedLlm.new_section_markdown = renderReleaseLinks(
-    finalizedLlm.new_section_markdown,
-    version,
-    compareLine,
-    compareUrl,
-    presentation,
-  );
+  const needsSectionReference = usesReleaseReference(section, version);
+  const render = (keepReference: boolean) =>
+    renderReleaseLinks(
+      section,
+      version,
+      compareLine,
+      compareUrl,
+      presentation,
+      keepReference,
+    );
+  finalizedLlm.new_section_markdown = render(needsSectionReference);
 
-  const compareUrlPattern = releaseCompareUrlPattern({ owner, repo });
+  const compareUrlPattern = releaseCompareUrlPattern(
+    { owner, repo },
+    { version, prevRef, releaseRef },
+  );
   const existingWithoutGeneratedReferences = stripReleaseCompareReferences(
     existing,
     version,
     compareUrlPattern,
   );
-  if (
+  // WHY: Another release can link to the target version through its reference
+  // definition. Keep the definition in the full file when prose still needs it.
+  const needsExistingReference =
+    existing !== existingWithoutGeneratedReferences &&
+    usesReleaseReference(existing, version);
+  const referenceHeading =
     (presentation.headingLinkStyle ?? DEFAULT_HEADING_LINK_STYLE) ===
-    'reference'
-  ) {
+    'reference';
+  if (referenceHeading || needsSectionReference || needsExistingReference) {
     const existingLines = existingWithoutGeneratedReferences.split('\n');
     const outsideFence = markLinesOutsideFencedCode(existingLines);
     const reference = versionReferencePattern(version);
@@ -177,7 +195,10 @@ export function finalizeChangelogUpdate(
     existingWithoutGeneratedReferences,
     {
       version,
-      newSection: finalizedLlm.new_section_markdown,
+      newSection:
+        needsExistingReference && !referenceHeading && !needsSectionReference
+          ? render(true)
+          : finalizedLlm.new_section_markdown,
       insertAfterAnchor: finalizedLlm.insert_after_anchor!,
       unreleasedLine,
       compareUrlPattern,

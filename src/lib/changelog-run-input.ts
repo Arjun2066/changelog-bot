@@ -87,6 +87,7 @@ export async function resolveChangelogRunInput({
     changelogPath,
     version,
     { owner, repo },
+    { prevRef, releaseRef: rangeRef },
   );
   const commitList = deps.commitsInRange(prevRef, rangeRef, repoPath);
   const { token, hasProviderKey } = await deps.resolveRunCredentials(
