@@ -147,8 +147,45 @@ function moveBreakingChangesToTop(markdown: string): string {
   return renderMarkdownSections(document);
 }
 
+// WHY: Matches an outer link whose label is itself a link, e.g.
+// `[[label](innerUrl)](outerUrl)`. The destinations are captured separately so
+// that ambiguous pairs can be reported instead of silently rewritten.
+const NESTED_LINK_RE =
+  /(?<![\\!])\[\[([^[\]\r\n]+)\]\(([^()\s]+)\)\]\(([^()\s]+)\)/g;
+
+/**
+ * Collapse `[[label](url)](url)` into `[label](url)` outside fenced code and
+ * warn about nested links whose destinations differ.
+ * WHY: Generated text can repeat a link as the label of an outer link to the
+ * same URL, which renders as a stray `[` and a dangling `](url)`. A pair with
+ * different destinations has no unambiguous fix, so it is left untouched and
+ * reported for a human to resolve before publishing.
+ * @param markdown Section markdown to normalize.
+ * @returns Markdown with duplicate link wrappers collapsed.
+ */
+function collapseDuplicateLinkWrappers(markdown: string): string {
+  const lines = markdown.split('\n');
+  const outsideFence = markLinesOutsideFencedCode(lines);
+  return lines
+    .map((line, index) => {
+      if (!outsideFence[index]) return line;
+      return line.replace(
+        NESTED_LINK_RE,
+        (match, label: string, innerUrl: string, outerUrl: string) => {
+          if (innerUrl === outerUrl) return `[${label}](${innerUrl})`;
+          console.warn(
+            `Warning: malformed nested link left unchanged: ${match}`,
+          );
+          return match;
+        },
+      );
+    })
+    .join('\n');
+}
+
 /**
  * Apply standard post-processing to a generated changelog section.
+ * - Collapses duplicated link wrappers such as `[[label](url)](url)`.
  * - Removes redundant merged PR bullet lines that duplicate individual entries.
  * - Attaches PR numbers to bullet titles when a mapping is known.
  * @param markdown Section markdown produced by the LLM or fallback.
@@ -161,7 +198,8 @@ export function postprocessSection(
   repo?: { owner: string; repo: string },
 ): string {
   // WHY: Keep the section concise and link-rich for reviewers.
-  let processedMarkdown = removeMergedPRs(markdown);
+  let processedMarkdown = collapseDuplicateLinkWrappers(markdown);
+  processedMarkdown = removeMergedPRs(processedMarkdown);
   processedMarkdown = attachPrNumbers(processedMarkdown, titleToPr, repo);
   processedMarkdown = moveDependencyUpdatesToChore(processedMarkdown);
   processedMarkdown = moveBreakingChangesToTop(processedMarkdown);
