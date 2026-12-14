@@ -487,6 +487,32 @@ describe('postprocessSection', () => {
     expect(postprocessSection(out, {})).toBe(out);
   });
 
+  test('keeps a nested link pattern inside inline code spans unchanged', () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const literal = '`[[label](https://example.com/x)](https://example.com/x)`';
+    const markdown = [
+      '## [v1.0.0] - 2026-01-01',
+      '',
+      '### Documentation',
+      '',
+      `- Use ${literal} to nest links`,
+      `- Fix [[label](https://example.com/y)](https://example.com/y) and ${literal}`,
+      '',
+    ].join('\n');
+
+    try {
+      const out = postprocessSection(markdown, {});
+
+      expect(out).toContain(`- Use ${literal} to nest links`);
+      expect(out).toContain(
+        `- Fix [label](https://example.com/y) and ${literal}`,
+      );
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   test('warns and leaves a nested link with differing destinations unchanged', () => {
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const ambiguous =
