@@ -147,8 +147,69 @@ function moveBreakingChangesToTop(markdown: string): string {
   return renderMarkdownSections(document);
 }
 
+// WHY: Matches an outer link whose label is itself a link, e.g.
+// `[[label](innerUrl)](outerUrl)`. The destinations are captured separately so
+// that ambiguous pairs can be reported instead of silently rewritten.
+const NESTED_LINK_RE =
+  /(?<![\\!])\[\[([^[\]\r\n]+)\]\(([^()\s]+)\)\]\(([^()\s]+)\)/g;
+
+// WHY: Inline code spans are matched per line so a literal example such as
+// `[[label](url)](url)` in backticks is treated as code, not as a link to fix.
+// The closing run must equal the opening run, so ``a`b`` is one span.
+const INLINE_CODE_SPAN_RE = /(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
+
+function collapseNestedLinksInText(text: string): string {
+  return text.replace(
+    NESTED_LINK_RE,
+    (match, label: string, innerUrl: string, outerUrl: string) => {
+      if (innerUrl === outerUrl) return `[${label}](${innerUrl})`;
+      console.warn(`Warning: malformed nested link left unchanged: ${match}`);
+      return match;
+    },
+  );
+}
+
+/**
+ * Apply nested-link collapsing to a single line, skipping inline code spans.
+ * @param line One line of markdown outside fenced code.
+ * @returns Line with nested links collapsed outside inline code.
+ */
+function collapseNestedLinksOutsideInlineCode(line: string): string {
+  let result = '';
+  let cursor = 0;
+  for (const codeSpan of line.matchAll(INLINE_CODE_SPAN_RE)) {
+    const spanStart = codeSpan.index ?? 0;
+    result += collapseNestedLinksInText(line.slice(cursor, spanStart));
+    result += codeSpan[0];
+    cursor = spanStart + codeSpan[0].length;
+  }
+  return result + collapseNestedLinksInText(line.slice(cursor));
+}
+
+/**
+ * Collapse `[[label](url)](url)` into `[label](url)` outside fenced and inline
+ * code, and warn about nested links whose destinations differ.
+ * WHY: Generated text can repeat a link as the label of an outer link to the
+ * same URL, which renders as a stray `[` and a dangling `](url)`. A pair with
+ * different destinations has no unambiguous fix, so it is left untouched and
+ * reported for a human to resolve before publishing.
+ * @param markdown Section markdown to normalize.
+ * @returns Markdown with duplicate link wrappers collapsed.
+ */
+function collapseDuplicateLinkWrappers(markdown: string): string {
+  const lines = markdown.split('\n');
+  const outsideFence = markLinesOutsideFencedCode(lines);
+  return lines
+    .map((line, index) => {
+      if (!outsideFence[index]) return line;
+      return collapseNestedLinksOutsideInlineCode(line);
+    })
+    .join('\n');
+}
+
 /**
  * Apply standard post-processing to a generated changelog section.
+ * - Collapses duplicated link wrappers such as `[[label](url)](url)`.
  * - Removes redundant merged PR bullet lines that duplicate individual entries.
  * - Attaches PR numbers to bullet titles when a mapping is known.
  * @param markdown Section markdown produced by the LLM or fallback.
@@ -161,7 +222,8 @@ export function postprocessSection(
   repo?: { owner: string; repo: string },
 ): string {
   // WHY: Keep the section concise and link-rich for reviewers.
-  let processedMarkdown = removeMergedPRs(markdown);
+  let processedMarkdown = collapseDuplicateLinkWrappers(markdown);
+  processedMarkdown = removeMergedPRs(processedMarkdown);
   processedMarkdown = attachPrNumbers(processedMarkdown, titleToPr, repo);
   processedMarkdown = moveDependencyUpdatesToChore(processedMarkdown);
   processedMarkdown = moveBreakingChangesToTop(processedMarkdown);

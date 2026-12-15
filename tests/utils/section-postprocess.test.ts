@@ -1,4 +1,6 @@
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, jest, test } from '@jest/globals';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { postprocessSection } from '@/utils/section-postprocess.js';
 
 function extractSection(md: string, heading: string): string {
@@ -448,5 +450,93 @@ describe('postprocessSection', () => {
     const out = postprocessSection(markdown, {});
 
     expect(out).toBe(expected);
+  });
+
+  test('collapses a duplicated link wrapper in the v0.14.0 release notes and keeps fenced code and valid links', () => {
+    const changelog = readFileSync(
+      resolve(process.cwd(), 'CHANGELOG.md'),
+      'utf8',
+    );
+    const startIndex = changelog.indexOf('## [v0.14.0]');
+    const endIndex = changelog.indexOf('## [v0.13.1]', startIndex);
+    const releaseSection = changelog.slice(startIndex, endIndex);
+    const trackerNested =
+      '[[v1 release tracker](https://github.com/necoz-oss/changelog-bot/issues/409)](https://github.com/necoz-oss/changelog-bot/issues/409)';
+    const trackerExpected =
+      '[v1 release tracker](https://github.com/necoz-oss/changelog-bot/issues/409)';
+    const markdown = [
+      releaseSection,
+      '### Extra',
+      '',
+      '- See [the docs](https://example.com/docs)',
+      '',
+      '```md',
+      '[[v1 release tracker](https://example.com/x)](https://example.com/x)',
+      '```',
+      '',
+    ].join('\n');
+
+    const out = postprocessSection(markdown, {});
+
+    expect(out).toContain(`Follow our progress in the ${trackerExpected}`);
+    expect(out).not.toContain(trackerNested);
+    expect(out).toContain('[the docs](https://example.com/docs)');
+    expect(out).toContain(
+      '```md\n[[v1 release tracker](https://example.com/x)](https://example.com/x)\n```',
+    );
+    expect(postprocessSection(out, {})).toBe(out);
+  });
+
+  test('keeps a nested link pattern inside inline code spans unchanged', () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const literal = '`[[label](https://example.com/x)](https://example.com/x)`';
+    const markdown = [
+      '## [v1.0.0] - 2026-01-01',
+      '',
+      '### Documentation',
+      '',
+      `- Use ${literal} to nest links`,
+      `- Fix [[label](https://example.com/y)](https://example.com/y) and ${literal}`,
+      '',
+    ].join('\n');
+
+    try {
+      const out = postprocessSection(markdown, {});
+
+      expect(out).toContain(`- Use ${literal} to nest links`);
+      expect(out).toContain(
+        `- Fix [label](https://example.com/y) and ${literal}`,
+      );
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('warns and leaves a nested link with differing destinations unchanged', () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const ambiguous =
+      '- Read [[guide](https://example.com/guide)](https://example.com/other)';
+    const markdown = [
+      '## [v1.0.0] - 2026-01-01',
+      '',
+      '### Changed',
+      '',
+      ambiguous,
+      '',
+    ].join('\n');
+
+    try {
+      const out = postprocessSection(markdown, {});
+
+      expect(out).toContain(ambiguous);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          '[[guide](https://example.com/guide)](https://example.com/other)',
+        ),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
