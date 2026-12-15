@@ -17,11 +17,14 @@ import {
   scoreAudienceRun,
   scoreRealRepoCase,
   summarizeRealRepoScores,
+  type RealRepoCaseScore,
   type RealRepoEvaluationCase,
 } from '@/evaluation/real-repo-evaluation.js';
 import {
+  compareDeterminismRuns,
   parseCaseFilters,
   parseRunnerOptions,
+  resolveRealRepoEvalExitCode,
 } from '@/evaluation/run-real-repo-evaluation.js';
 
 const EVAL_ROOT = resolveRealRepoEvalRoot();
@@ -298,6 +301,168 @@ describe('scoreAudienceRun', () => {
   });
 });
 
+describe('resolveRealRepoEvalExitCode', () => {
+  test('returns 0 only for complete evidence without zero-tolerance failures', () => {
+    expect(
+      resolveRealRepoEvalExitCode({
+        caseCount: 2,
+        notEvaluated: 0,
+        zeroToleranceFailures: 0,
+      }),
+    ).toBe(0);
+  });
+
+  test('returns 1 for zero-tolerance failures even when other cases passed', () => {
+    expect(
+      resolveRealRepoEvalExitCode({
+        caseCount: 4,
+        notEvaluated: 0,
+        zeroToleranceFailures: 1,
+      }),
+    ).toBe(1);
+  });
+
+  test('returns 2 for mixed PASS / NOT_EVALUATED in release-gate mode', () => {
+    expect(
+      resolveRealRepoEvalExitCode({
+        caseCount: 3,
+        notEvaluated: 1,
+        zeroToleranceFailures: 0,
+      }),
+    ).toBe(2);
+  });
+
+  test('returns 2 when every case is NOT_EVALUATED in release-gate mode', () => {
+    expect(
+      resolveRealRepoEvalExitCode({
+        caseCount: 2,
+        notEvaluated: 2,
+        zeroToleranceFailures: 0,
+      }),
+    ).toBe(2);
+  });
+
+  test('returns 3 for exploratory incomplete evidence and never treats it as release-gate success', () => {
+    expect(
+      resolveRealRepoEvalExitCode(
+        {
+          caseCount: 3,
+          notEvaluated: 1,
+          zeroToleranceFailures: 0,
+        },
+        { exploratory: true },
+      ),
+    ).toBe(3);
+  });
+
+  test('keeps zero-tolerance failures at exit 1 even in exploratory mode', () => {
+    expect(
+      resolveRealRepoEvalExitCode(
+        {
+          caseCount: 2,
+          notEvaluated: 1,
+          zeroToleranceFailures: 1,
+        },
+        { exploratory: true },
+      ),
+    ).toBe(1);
+  });
+
+  test('summarizeRealRepoScores feeds mixed PASS / NOT_EVALUATED into a non-zero gate', () => {
+    const passed: RealRepoCaseScore = {
+      caseId: 'passed-case',
+      status: 'PASS',
+      zeroToleranceFailed: false,
+      audiences: [],
+      semanticClassification: {
+        evaluated: 0,
+        correct: 0,
+        incorrect: 0,
+        notEvaluated: 0,
+      },
+      limitations: [],
+    };
+    const unevaluated: RealRepoCaseScore = {
+      caseId: 'unevaluated-case',
+      status: 'NOT_EVALUATED',
+      zeroToleranceFailed: false,
+      audiences: [],
+      semanticClassification: {
+        evaluated: 0,
+        correct: 0,
+        incorrect: 0,
+        notEvaluated: 0,
+      },
+      limitations: ['clone unavailable'],
+    };
+    const summary = summarizeRealRepoScores([passed, unevaluated]);
+    expect(summary.passed).toBe(1);
+    expect(summary.notEvaluated).toBe(1);
+    expect(resolveRealRepoEvalExitCode(summary)).toBe(2);
+    expect(resolveRealRepoEvalExitCode(summary, { exploratory: true })).toBe(3);
+  });
+});
+
+describe('compareDeterminismRuns', () => {
+  test('N=1 does not claim a multi-run comparison', () => {
+    const result = compareDeterminismRuns(
+      new Map([
+        ['all', ['markdown-a']],
+        ['user', ['markdown-u']],
+      ]),
+      1,
+    );
+    expect(result).toEqual({
+      checked: false,
+      matched: null,
+      runsExecuted: 1,
+      detail:
+        'Single run executed; determinism comparison requires --determinism-runs >= 2',
+    });
+  });
+
+  test('N=2 reports exactly two executions when Markdown matches', () => {
+    const result = compareDeterminismRuns(
+      new Map([
+        ['all', ['markdown-a', 'markdown-a']],
+        ['user', ['markdown-u', 'markdown-u']],
+      ]),
+      2,
+    );
+    expect(result.checked).toBe(true);
+    expect(result.matched).toBe(true);
+    expect(result.runsExecuted).toBe(2);
+    expect(result.detail).toBe(
+      'Identical Markdown across 2 runs for all audiences',
+    );
+  });
+
+  test('N=3 compares all three captures and never claims more runs than executed', () => {
+    const matched = compareDeterminismRuns(
+      new Map([
+        ['all', ['a', 'a', 'a']],
+        ['user', ['u', 'u', 'u']],
+      ]),
+      3,
+    );
+    expect(matched.runsExecuted).toBe(3);
+    expect(matched.matched).toBe(true);
+    expect(matched.detail).toContain('across 3 runs');
+
+    const mismatched = compareDeterminismRuns(
+      new Map([
+        ['all', ['a', 'a', 'diff']],
+        ['user', ['u', 'u', 'u']],
+      ]),
+      3,
+    );
+    expect(mismatched.runsExecuted).toBe(3);
+    expect(mismatched.matched).toBe(false);
+    expect(mismatched.detail).toContain('across 3 runs');
+    expect(mismatched.detail).toContain('all');
+  });
+});
+
 describe('runner option parsing', () => {
   test('parses case filters and output options', () => {
     expect(
@@ -318,12 +483,14 @@ describe('runner option parsing', () => {
       'tmp/reports',
       '--no-persist',
       '--skip-clone',
+      '--exploratory',
       '--determinism-runs',
       '1',
     ]);
     expect(options.outputDir).toBe('tmp/reports');
     expect(options.persist).toBe(false);
     expect(options.skipClone).toBe(true);
+    expect(options.exploratory).toBe(true);
     expect(options.determinismRuns).toBe(1);
   });
 

@@ -28,22 +28,113 @@ type RunnerOptions = {
   outputDir: string;
   persist: boolean;
   skipClone: boolean;
+  /**
+   * When true, incomplete evidence exits with code 3 instead of 2 and reports
+   * exploratory mode. Never treated as release-gate success while unevaluated.
+   */
+  exploratory: boolean;
   determinismRuns: number;
   evalRoot: string;
   cliEntry: string;
   workspaceRoot: string;
 };
 
+/** Determinism comparison outcome for one case. */
+export type DeterminismCheckResult = {
+  /** Whether multiple runs were compared. */
+  checked: boolean;
+  /** True when every run matched; null when comparison was not performed. */
+  matched: boolean | null;
+  /** Number of dry-run executions actually performed per audience. */
+  runsExecuted: number;
+  /** Human-readable summary that never claims more runs than executed. */
+  detail: string;
+};
+
 type CaseExecutionResult = {
   score: RealRepoCaseScore;
   limitations: string[];
   commands: string[];
-  determinism: {
-    checked: boolean;
-    matched: boolean | null;
-    detail: string;
-  };
+  determinism: DeterminismCheckResult;
 };
+
+/** Summary fields required to choose a process exit code. */
+export type RealRepoEvalExitSummary = {
+  caseCount: number;
+  notEvaluated: number;
+  zeroToleranceFailures: number;
+};
+
+/**
+ * Resolve the process exit code for a real-repository evaluation run.
+ * WHY: Release-gate success must require complete evidence. A mixed PASS +
+ * NOT_EVALUATED suite previously fell through to 0 and could look green.
+ * @param summary Aggregated case counters.
+ * @param options Mode flags; exploratory softens incomplete evidence to exit 3.
+ * @returns 0 release-gate success; 1 zero-tolerance failure; 2 incomplete
+ *   evidence (default); 3 exploratory incomplete evidence (not a release gate).
+ */
+export function resolveRealRepoEvalExitCode(
+  summary: RealRepoEvalExitSummary,
+  options: { exploratory?: boolean } = {},
+): number {
+  if (summary.zeroToleranceFailures > 0) {
+    return 1;
+  }
+  if (summary.caseCount === 0 || summary.notEvaluated > 0) {
+    return options.exploratory ? 3 : 2;
+  }
+  return 0;
+}
+
+/**
+ * Compare Markdown captured across repeated audience dry-runs.
+ * @param markdownByAudience Ordered Markdown bodies keyed by audience.
+ * @param runsRequested Requested repetition count (must match captured length).
+ * @returns Determinism check result describing the exact number of executions.
+ */
+export function compareDeterminismRuns(
+  markdownByAudience: ReadonlyMap<'all' | 'user', readonly string[]>,
+  runsRequested: number,
+): DeterminismCheckResult {
+  const runsExecuted = Math.max(0, Math.floor(runsRequested));
+  if (runsExecuted < 2) {
+    return {
+      checked: false,
+      matched: null,
+      runsExecuted,
+      detail:
+        runsExecuted < 1
+          ? 'Determinism check skipped (determinism-runs < 1)'
+          : 'Single run executed; determinism comparison requires --determinism-runs >= 2',
+    };
+  }
+
+  const mismatches: string[] = [];
+  for (const audience of AUDIENCES) {
+    const runs = markdownByAudience.get(audience) ?? [];
+    if (runs.length !== runsExecuted) {
+      mismatches.push(
+        `${audience} (expected ${runsExecuted} captures, got ${runs.length})`,
+      );
+      continue;
+    }
+    const [first, ...rest] = runs;
+    if (rest.some((markdown) => markdown !== first)) {
+      mismatches.push(audience);
+    }
+  }
+
+  const matched = mismatches.length === 0;
+  return {
+    checked: true,
+    matched,
+    runsExecuted,
+    detail: matched
+      ? `Identical Markdown across ${runsExecuted} runs for all audiences`
+      : `Markdown mismatched across ${runsExecuted} runs for audience(s): ${mismatches.join(', ')}`,
+  };
+}
 
 /**
  * Parse `--case` filters from argv.
@@ -98,6 +189,10 @@ export function parseRunnerOptions(
       argv.includes('--skip-clone') ||
       process.env.REAL_REPO_EVAL_SKIP_CLONE === 'true' ||
       process.env.REAL_REPO_EVAL_SKIP_CLONE === '1',
+    exploratory:
+      argv.includes('--exploratory') ||
+      process.env.REAL_REPO_EVAL_EXPLORATORY === 'true' ||
+      process.env.REAL_REPO_EVAL_EXPLORATORY === '1',
     determinismRuns:
       Number.isFinite(determinismRuns) && determinismRuns > 0
         ? Math.floor(determinismRuns)
@@ -383,6 +478,7 @@ export function executeRealRepoCase(
       determinism: {
         checked: false,
         matched: null,
+        runsExecuted: 0,
         detail: 'NOT_EVALUATED because pinned refs could not be verified',
       },
     };
@@ -395,57 +491,40 @@ export function executeRealRepoCase(
       )
     : undefined;
 
+  const runsRequested = Math.max(1, options.determinismRuns);
+  const markdownByAudience = new Map<'all' | 'user', string[]>([
+    ['all', []],
+    ['user', []],
+  ]);
   const audienceScores: AudienceRunScore[] = [];
-  const firstMarkdownByAudience = new Map<'all' | 'user', string>();
 
-  for (const audience of AUDIENCES) {
-    const { stdout, command } = runChangelogDryRun({
-      options,
-      evaluationCase,
-      repoPath,
-      audience,
-      releaseBody,
-    });
-    commands.push(command);
-    const parsed = parseDryRunStdout(stdout);
-    firstMarkdownByAudience.set(audience, parsed.markdown);
-    audienceScores.push({
-      audience,
-      parsed,
-      metrics: scoreAudienceRun(evaluationCase, audience, parsed),
-    });
-  }
-
-  const determinism = {
-    checked: false,
-    matched: null as boolean | null,
-    detail: 'Determinism check not requested',
-  };
-
-  if (options.determinismRuns >= 2) {
-    determinism.checked = true;
-    const mismatches: string[] = [];
+  // WHY: Execute exactly N runs per audience. Score the first run; later runs
+  // exist only for determinism comparison so reports can cite the true count.
+  for (let runIndex = 0; runIndex < runsRequested; runIndex += 1) {
     for (const audience of AUDIENCES) {
-      const { stdout } = runChangelogDryRun({
+      const { stdout, command } = runChangelogDryRun({
         options,
         evaluationCase,
         repoPath,
         audience,
         releaseBody,
       });
-      const second = parseDryRunStdout(stdout).markdown;
-      const first = firstMarkdownByAudience.get(audience) ?? '';
-      if (first !== second) {
-        mismatches.push(audience);
+      commands.push(command);
+      const parsed = parseDryRunStdout(stdout);
+      markdownByAudience.get(audience)?.push(parsed.markdown);
+      if (runIndex === 0) {
+        audienceScores.push({
+          audience,
+          parsed,
+          metrics: scoreAudienceRun(evaluationCase, audience, parsed),
+        });
       }
     }
-    determinism.matched = mismatches.length === 0;
-    determinism.detail = determinism.matched
-      ? `Identical Markdown across ${options.determinismRuns} runs for all audiences`
-      : `Markdown mismatched on re-run for audience(s): ${mismatches.join(', ')}`;
-    if (!determinism.matched) {
-      limitations.push(determinism.detail);
-    }
+  }
+
+  const determinism = compareDeterminismRuns(markdownByAudience, runsRequested);
+  if (determinism.checked && determinism.matched === false) {
+    limitations.push(determinism.detail);
   }
 
   const score = scoreRealRepoCase(evaluationCase, audienceScores);
@@ -465,6 +544,8 @@ function formatReportMarkdown(params: {
   summary: ReturnType<typeof summarizeRealRepoScores>;
   options: RunnerOptions;
   startedAt: string;
+  exitCode: number;
+  releaseGateSuccess: boolean;
 }): string {
   const lines: string[] = [
     '# Real-repository changelog evaluation report',
@@ -472,7 +553,10 @@ function formatReportMarkdown(params: {
     `- Started: ${params.startedAt}`,
     `- Workspace: ${params.options.workspaceRoot}`,
     `- CLI: ${params.options.cliEntry}`,
-    `- Determinism runs: ${params.options.determinismRuns}`,
+    `- Determinism runs requested: ${params.options.determinismRuns}`,
+    `- Mode: ${params.options.exploratory ? 'exploratory (not a release gate)' : 'release-gate'}`,
+    `- Release-gate success: ${params.releaseGateSuccess ? 'yes' : 'no'}`,
+    `- Exit code: ${params.exitCode}`,
     '',
     '## Summary',
     '',
@@ -494,7 +578,9 @@ function formatReportMarkdown(params: {
     lines.push(
       `- Zero-tolerance failed: ${result.score.zeroToleranceFailed ? 'yes' : 'no'}`,
     );
-    lines.push(`- Determinism: ${result.determinism.detail}`);
+    lines.push(
+      `- Determinism: runsExecuted=${result.determinism.runsExecuted}; ${result.determinism.detail}`,
+    );
     if (result.score.limitations.length) {
       lines.push(`- Limitations:`);
       for (const limitation of result.score.limitations) {
@@ -571,6 +657,7 @@ export async function main(argv: string[] = process.argv): Promise<number> {
         determinism: {
           checked: false,
           matched: null,
+          runsExecuted: 0,
           detail: 'NOT_EVALUATED because execution failed',
         },
       });
@@ -580,8 +667,15 @@ export async function main(argv: string[] = process.argv): Promise<number> {
   const summary = summarizeRealRepoScores(
     results.map((result) => result.score),
   );
+  const exitCode = resolveRealRepoEvalExitCode(summary, {
+    exploratory: options.exploratory,
+  });
+  const releaseGateSuccess = exitCode === 0;
   const report = {
     startedAt,
+    mode: options.exploratory ? 'exploratory' : 'release-gate',
+    releaseGateSuccess,
+    exitCode,
     summary,
     results: results.map((result) => ({
       caseId: result.score.caseId,
@@ -608,6 +702,8 @@ export async function main(argv: string[] = process.argv): Promise<number> {
     summary,
     options,
     startedAt,
+    exitCode,
+    releaseGateSuccess,
   });
 
   process.stdout.write(jsonText);
@@ -623,16 +719,7 @@ export async function main(argv: string[] = process.argv): Promise<number> {
     process.stderr.write(`Wrote ${jsonPath}\nWrote ${markdownPath}\n`);
   }
 
-  // WHY: Semantic classification misses are measured for accuracy reporting but
-  // are not themselves a v1 zero-tolerance gate. Exit non-zero only for
-  // zero-tolerance correctness failures or a fully unevaluable run.
-  if (summary.zeroToleranceFailures > 0) {
-    return 1;
-  }
-  if (summary.notEvaluated === summary.caseCount) {
-    return 2;
-  }
-  return 0;
+  return exitCode;
 }
 
 const isDirectExecution =

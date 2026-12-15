@@ -51,10 +51,22 @@ Useful flags:
 
 ```sh
 pnpm eval:real-repo -- --case changelog-bot-v0.9.1
-pnpm eval:real-repo -- --case reptclip-v2.0.3 --determinism-runs 2
+pnpm eval:real-repo -- --case reptclip-v2.0.3 --determinism-runs 3
 pnpm eval:real-repo -- --skip-clone   # local-workspace cases only
 pnpm eval:real-repo -- --no-persist
+pnpm eval:real-repo -- --exploratory  # incomplete evidence exits 3, not release-gate success
 ```
+
+`--determinism-runs N` executes exactly N dry-runs per audience. Comparison requires `N >= 2`; reports include `runsExecuted` and never claim more executions than occurred.
+
+### Exit codes (release-gate mode)
+
+| Code | Meaning                                                                             |
+| ---- | ----------------------------------------------------------------------------------- |
+| `0`  | Release-gate success: every case evaluated, no zero-tolerance failures              |
+| `1`  | Zero-tolerance correctness failure                                                  |
+| `2`  | Incomplete evidence (`NOT_EVALUATED` present, including mixed PASS / NOT_EVALUATED) |
+| `3`  | `--exploratory` run with incomplete evidence (explicitly not release-gate success)  |
 
 Environment:
 
