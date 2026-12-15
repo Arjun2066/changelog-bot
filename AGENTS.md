@@ -26,6 +26,7 @@ mise install   # installs Node 24.22.1
 - `pnpm test`: Run tests with Jest (`node --experimental-vm-modules ...`).
 - `pnpm test:coverage`: Run the tests with coverage and check the floors in `jest.config.cjs` (CI runs this).
 - `pnpm eval:why`: Run WHY extraction evaluation.
+- `pnpm eval:real-repo`: Run real-repository changelog evaluation baseline (Issue #406).
 - Dry run example: `node dist/cli.js --release-tag HEAD --release-name 0.1.0 --provider openai --dry-run` (prints updated changelog without writing/PR).
 
 ### Mise Tasks
@@ -38,6 +39,7 @@ mise run build       # compile TS
 mise run lint        # lint sources
 mise run test        # run tests
 mise run eval_why    # run WHY evaluation
+mise run eval_real_repo # run real-repository changelog evaluation
 mise run qa          # lint + test + build + check:dist
 ```
 

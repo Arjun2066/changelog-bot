@@ -386,6 +386,16 @@ two probabilities to `low` at `0.50` or greater, `medium` at `0.60` or greater
 (the default), and `high` at `0.80` or greater. These experimental thresholds
 may change as the evaluation corpus grows.
 
+### Evaluate real-repository changelog correctness
+
+`pnpm eval:real-repo` runs the pinned public-repository fixtures under
+`evaluations/real-repo/` with `--no-ai` dry runs. It scores missing changes,
+duplicates, source links, version rendering, audience filtering, Markdown
+structure, and semantic classification separately (`PASS` / `FAIL` /
+`NOT_EVALUATED`). See `evaluations/real-repo/README.md` and `BASELINE.md`.
+This is the Issue #406 accuracy baseline; it is not a substitute for unit
+coverage and does not close the full v1 evaluation checklist.
+
 ### Evaluate Jev WHY selection
 
 `pnpm eval:why` runs the labeled WHY corpus through Jev and one existing LLM

@@ -22,5 +22,8 @@ run = "pnpm test:coverage"
 [tasks.eval_why]
 run = "pnpm eval:why"
 
+[tasks.eval_real_repo]
+run = "pnpm eval:real-repo"
+
 [tasks.qa]
 run = ["pnpm lint", "pnpm test", "pnpm build", "pnpm run check:dist"]

@@ -15,6 +15,7 @@
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:coverage": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --coverage",
     "eval:why": "pnpm build && node dist/evaluation/run-why-evaluation.js",
+    "eval:real-repo": "pnpm build && node dist/evaluation/run-real-repo-evaluation.js",
     "format": "prettier --write .",
     "check:dist": "node scripts/check-dist-alias.mjs",
     "generate:schema": "pnpm build && node scripts/generate-config-schema.mjs",

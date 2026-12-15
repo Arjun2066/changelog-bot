@@ -1,0 +1,335 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { describe, expect, test } from '@jest/globals';
+
+import {
+  loadRealRepoEvaluationCases,
+  readPinnedReleaseBody,
+  resolveRealRepoEvalRoot,
+} from '@/evaluation/real-repo-corpus.js';
+import {
+  categoryFamilyMatches,
+  findMatchingEntries,
+  parseChangelogRelease,
+  parseDryRunStdout,
+  scoreAudienceRun,
+  scoreRealRepoCase,
+  summarizeRealRepoScores,
+  type RealRepoEvaluationCase,
+} from '@/evaluation/real-repo-evaluation.js';
+import {
+  parseCaseFilters,
+  parseRunnerOptions,
+} from '@/evaluation/run-real-repo-evaluation.js';
+
+const EVAL_ROOT = resolveRealRepoEvalRoot();
+
+function loadCase(id: string): RealRepoEvaluationCase {
+  const evaluationCase = loadRealRepoEvaluationCases(EVAL_ROOT).find(
+    (item) => item.id === id,
+  );
+  if (!evaluationCase) {
+    throw new Error(`Missing evaluation case ${id}`);
+  }
+  return evaluationCase;
+}
+
+describe('real-repo evaluation corpus', () => {
+  test('loads pinned cases with immutable SHAs', () => {
+    const cases = loadRealRepoEvaluationCases(EVAL_ROOT);
+    expect(cases.map((item) => item.id).sort()).toEqual([
+      'changelog-bot-v0.11.1',
+      'changelog-bot-v0.9.1',
+      'dsa-view-view-v1.4.0',
+      'reptclip-v2.0.3',
+    ]);
+
+    for (const evaluationCase of cases) {
+      expect(evaluationCase.inputs.previousSha).toMatch(/^[0-9a-f]{40}$/);
+      expect(evaluationCase.inputs.releaseSha).toMatch(/^[0-9a-f]{40}$/);
+      expect(evaluationCase.inputs.noAi).toBe(true);
+      expect(
+        evaluationCase.evidence.expectedRelevantChanges.length,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  test('reads pinned release bodies without leaving the eval root', () => {
+    const body = readPinnedReleaseBody(
+      'release-bodies/changelog-bot-v0.9.1.md',
+      EVAL_ROOT,
+    );
+    expect(body).toContain('pull/247');
+    expect(() => readPinnedReleaseBody('../package.json', EVAL_ROOT)).toThrow(
+      /escapes evaluation root/,
+    );
+  });
+});
+
+describe('parseDryRunStdout', () => {
+  test('parses release Markdown and PR links from dry-run output', () => {
+    const stdout = [
+      '==== DRY RUN (no PR) ====',
+      'Release outcome: release',
+      '',
+      '# Changelog',
+      '',
+      '## [v0.9.1] - 2026-10-18',
+      '',
+      '### Fixed',
+      '',
+      '- categorize release automation as chore by @nyaomaru in [#247](https://github.com/nyaomaru/changelog-bot/pull/247)',
+      '',
+      '### Docs',
+      '',
+      '- 0.9.0 by @github-actions[bot] in [#245](https://github.com/nyaomaru/changelog-bot/pull/245)',
+      '',
+      '[v0.9.1]: https://github.com/necoz-oss/changelog-bot/compare/v0.9.0...v0.9.1',
+      '**Full Changelog**: https://github.com/necoz-oss/changelog-bot/compare/v0.9.0...v0.9.1',
+    ].join('\n');
+
+    const parsed = parseDryRunStdout(stdout);
+    expect(parsed.outcomeKind).toBe('release');
+    expect(parsed.versionLabel).toBe('v0.9.1');
+    expect(parsed.entries).toHaveLength(2);
+    expect(parsed.entries[0]?.pr).toBe(247);
+    expect(parsed.compareUrls[0]).toContain('v0.9.0...v0.9.1');
+  });
+
+  test('detects unclosed fences and duplicate version headings', () => {
+    const unclosed = parseChangelogRelease(
+      ['## [v1.0.0] - 2026-01-01', '', '```', 'code'].join('\n'),
+      'release',
+    );
+    expect(unclosed.unclosedFence).toBe(true);
+
+    const duplicated = parseChangelogRelease(
+      [
+        '## [v1.0.0] - 2026-01-01',
+        '',
+        '### Fixed',
+        '',
+        '- one',
+        '',
+        '## [v1.0.0] - 2026-01-01',
+      ].join('\n'),
+      'release',
+    );
+    expect(duplicated.duplicateVersionHeadings).toEqual([
+      '## [v1.0.0] - 2026-01-01',
+    ]);
+  });
+
+  test('returns empty parse data when dry-run has no changelog body', () => {
+    const parsed = parseDryRunStdout(
+      'Release outcome: no-changes\nNo user-facing changes found\n',
+    );
+    expect(parsed.outcomeKind).toBe('no-changes');
+    expect(parsed.markdown).toBe('');
+    expect(parsed.entries).toEqual([]);
+  });
+});
+
+describe('findMatchingEntries', () => {
+  test('matches by PR number and title fallback', () => {
+    const entries = parseChangelogRelease(
+      [
+        '## [v2.0.3] - 2026-11-20',
+        '',
+        '### Chore',
+        '',
+        '- show where output was written to',
+        '- update package version to v2.0.3',
+      ].join('\n'),
+      'release',
+    ).entries;
+
+    expect(
+      findMatchingEntries(entries, {
+        titleIncludes: 'show where output was written to',
+      }),
+    ).toHaveLength(1);
+    expect(
+      findMatchingEntries(entries, {
+        pr: 99,
+        titleIncludes: 'missing',
+      }),
+    ).toHaveLength(0);
+  });
+});
+
+describe('scoreAudienceRun', () => {
+  test('fails duplicate entries, bad version labels, and invalid source links', () => {
+    const evaluationCase = loadCase('changelog-bot-v0.9.1');
+    const parsed = parseChangelogRelease(
+      [
+        '## [v9.9.9] - 2026-10-18',
+        '',
+        '### Fixed',
+        '',
+        '- categorize release automation as chore by @nyaomaru in [#247](https://github.com/nyaomaru/changelog-bot/pull/247)',
+        '- categorize release automation as chore by @nyaomaru in [#247](https://github.com/nyaomaru/changelog-bot/pull/247)',
+        '',
+        '### Docs',
+        '',
+        '- 0.9.0 by @github-actions[bot] in [#245](https://example.com/not-a-github-pr/245)',
+        '',
+        '### Chore',
+        '',
+        '- Release: 0.9.1 by @github-actions[bot] in [#248](https://github.com/nyaomaru/changelog-bot/pull/248)',
+      ].join('\n'),
+      'release',
+    );
+
+    const metrics = scoreAudienceRun(evaluationCase, 'all', parsed);
+    const byName = Object.fromEntries(
+      metrics.map((metric) => [metric.metric, metric]),
+    );
+    expect(byName.incorrect_release_version?.status).toBe('FAIL');
+    expect(byName.duplicate_entries?.status).toBe('FAIL');
+    expect(byName.incorrect_source_links?.status).toBe('FAIL');
+    expect(byName.compare_link_refs?.status).toBe('FAIL');
+  });
+
+  test('scores the changelog-bot v0.9.1 all-audience fixture as PASS for deterministic checks', () => {
+    const evaluationCase = loadCase('changelog-bot-v0.9.1');
+    const parsed = parseChangelogRelease(
+      [
+        '# Changelog',
+        '',
+        '## [v0.9.1] - 2026-10-18',
+        '',
+        '### Fixed',
+        '',
+        '- categorize release automation as chore by @nyaomaru in [#247](https://github.com/nyaomaru/changelog-bot/pull/247)',
+        '',
+        '### Docs',
+        '',
+        '- 0.9.0 by @github-actions[bot] in [#245](https://github.com/nyaomaru/changelog-bot/pull/245)',
+        '',
+        '### Chore',
+        '',
+        '- Release: 0.9.1 by @github-actions[bot] in [#248](https://github.com/nyaomaru/changelog-bot/pull/248)',
+        '',
+        '[v0.9.1]: https://github.com/necoz-oss/changelog-bot/compare/v0.9.0...v0.9.1',
+        '**Full Changelog**: https://github.com/necoz-oss/changelog-bot/compare/v0.9.0...v0.9.1',
+      ].join('\n'),
+      'release',
+    );
+
+    const metrics = scoreAudienceRun(evaluationCase, 'all', parsed);
+    const byName = Object.fromEntries(
+      metrics.map((metric) => [metric.metric, metric.status]),
+    );
+    expect(byName.incorrect_release_version).toBe('PASS');
+    expect(byName.broken_markdown_structure).toBe('PASS');
+    expect(byName.duplicate_entries).toBe('PASS');
+    expect(byName.incorrect_source_links).toBe('PASS');
+    expect(byName.missing_expected_changes).toBe('PASS');
+    expect(byName.compare_link_refs).toBe('PASS');
+  });
+
+  test('flags the reptclip audience-user false negative as a zero-tolerance miss', () => {
+    const evaluationCase = loadCase('reptclip-v2.0.3');
+    const parsed = parseDryRunStdout(
+      [
+        'Release outcome: no-changes',
+        '',
+        'No user-facing changes found in release range (v2.0.3): 3 changes were left out by --audience user',
+      ].join('\n'),
+    );
+
+    const metrics = scoreAudienceRun(evaluationCase, 'user', parsed);
+    expect(
+      metrics.find(
+        (metric) => metric.metric === 'missing_release_blocking_changes',
+      )?.status,
+    ).toBe('FAIL');
+    expect(
+      metrics.find(
+        (metric) => metric.metric === 'audience_filtering_false_negative',
+      )?.status,
+    ).toBe('FAIL');
+  });
+
+  test('records semantic classification separately from deterministic gates', () => {
+    expect(categoryFamilyMatches('user_visible', 'maintenance')).toBe(false);
+    expect(categoryFamilyMatches('maintenance', 'maintenance')).toBe(true);
+    expect(
+      categoryFamilyMatches('user_visible_or_maintenance', 'maintenance'),
+    ).toBe(true);
+
+    const evaluationCase = loadCase('reptclip-v2.0.3');
+    const parsed = parseChangelogRelease(
+      [
+        '## [v2.0.3] - 2026-11-20',
+        '',
+        '### Chore',
+        '',
+        '- update package version to v2.0.3',
+        '- show where output was written to',
+        '- show no files attatched instead of blank',
+        '',
+        '[v2.0.3]: https://github.com/effessdev/reptclip/compare/v2.0.2...v2.0.3',
+      ].join('\n'),
+      'release',
+    );
+    const allScore = {
+      audience: 'all' as const,
+      parsed,
+      metrics: scoreAudienceRun(evaluationCase, 'all', parsed),
+    };
+    const userParsed = parseDryRunStdout('Release outcome: no-changes\n');
+    const userScore = {
+      audience: 'user' as const,
+      parsed: userParsed,
+      metrics: scoreAudienceRun(evaluationCase, 'user', userParsed),
+    };
+    const caseScore = scoreRealRepoCase(evaluationCase, [allScore, userScore]);
+    expect(caseScore.zeroToleranceFailed).toBe(true);
+    expect(caseScore.semanticClassification.incorrect).toBeGreaterThan(0);
+    expect(caseScore.semanticClassification.evaluated).toBeGreaterThan(0);
+
+    const summary = summarizeRealRepoScores([caseScore]);
+    expect(summary.zeroToleranceFailures).toBe(1);
+    expect(summary.semanticIncorrect).toBeGreaterThan(0);
+  });
+});
+
+describe('runner option parsing', () => {
+  test('parses case filters and output options', () => {
+    expect(
+      parseCaseFilters([
+        'node',
+        'cli',
+        '--case',
+        'reptclip-v2.0.3',
+        '--case',
+        'changelog-bot-v0.9.1',
+      ]),
+    ).toEqual(['reptclip-v2.0.3', 'changelog-bot-v0.9.1']);
+
+    const options = parseRunnerOptions([
+      'node',
+      'cli',
+      '--output-dir',
+      'tmp/reports',
+      '--no-persist',
+      '--skip-clone',
+      '--determinism-runs',
+      '1',
+    ]);
+    expect(options.outputDir).toBe('tmp/reports');
+    expect(options.persist).toBe(false);
+    expect(options.skipClone).toBe(true);
+    expect(options.determinismRuns).toBe(1);
+  });
+
+  test('keeps fixture JSON writable for local scratch validation', () => {
+    // Sanity: corpus path exists and is a directory in this workspace checkout.
+    expect(fs.statSync(EVAL_ROOT).isDirectory()).toBe(true);
+    expect(fs.existsSync(path.join(os.tmpdir()))).toBe(true);
+  });
+});

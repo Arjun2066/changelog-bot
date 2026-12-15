@@ -1,0 +1,107 @@
+{
+  "id": "reptclip-v2.0.3",
+  "description": "Issue #419 classification regression candidate: user-visible display changes classified as Chore and dropped by --audience user.",
+  "repository": "effessdev/reptclip",
+  "repoAccess": "clone-required",
+  "cloneUrl": "https://github.com/effessdev/reptclip.git",
+  "relatedIssues": [406, 419],
+  "inputs": {
+    "previousRef": "v2.0.2",
+    "previousSha": "56445ffeca3287a1c4329c57de4f1462280b1165",
+    "releaseTag": "v2.0.3",
+    "releaseSha": "ceeab9754d8a13f2710b517883db88659a62dd89",
+    "releaseName": "2.0.3",
+    "noAi": true
+  },
+  "evidence": {
+    "summary": "Verified against public commits in v2.0.2...v2.0.3. cc77c1b and cefba8f change webview/UI messaging (user-visible display). ceeab97 is a package version bump (maintenance).",
+    "expectedRelevantChanges": [
+      {
+        "id": "commit-cc77c1b",
+        "match": {
+          "commitShaPrefix": "cc77c1b38d7e3e936842e996a1e3e4585aa300f8",
+          "titleIncludes": "show where output was written to"
+        },
+        "sourceEvidence": "Files: src/panel/ReptclipViewProvider.ts, webview-ui/main.js, src/core/types.ts — display path for written output",
+        "userVisible": true,
+        "expectedCategoryFamily": "user_visible",
+        "impact": "release-blocking",
+        "notes": "Confirmed user-visible UI/webview behavior change. Should survive --audience user."
+      },
+      {
+        "id": "commit-cefba8f",
+        "match": {
+          "commitShaPrefix": "cefba8f1a2ed4576f35b002a694ef09f0ff1c035",
+          "titleIncludes": "show no files attatched instead of blank"
+        },
+        "sourceEvidence": "Files: src/core/markdownBuilder.ts, webview-ui/main.js — empty-state copy/display",
+        "userVisible": true,
+        "expectedCategoryFamily": "user_visible",
+        "impact": "release-blocking",
+        "notes": "Confirmed user-visible empty-state messaging. Should survive --audience user."
+      },
+      {
+        "id": "commit-ceeab97",
+        "match": {
+          "commitShaPrefix": "ceeab9754d8a13f2710b517883db88659a62dd89",
+          "titleIncludes": "update package version to v2.0.3"
+        },
+        "sourceEvidence": "Package version bump only",
+        "userVisible": false,
+        "expectedCategoryFamily": "maintenance",
+        "impact": "non-blocking"
+      }
+    ]
+  },
+  "expectations": {
+    "versionLabel": "v2.0.3",
+    "requiredSourceLinks": [],
+    "audience": {
+      "all": {
+        "mustInclude": ["commit-cc77c1b", "commit-cefba8f", "commit-ceeab97"]
+      },
+      "user": {
+        "mustInclude": ["commit-cc77c1b", "commit-cefba8f"],
+        "mustExclude": ["commit-ceeab97"],
+        "allowNoChanges": false
+      }
+    },
+    "classification": [
+      {
+        "changeId": "commit-cc77c1b",
+        "audience": "all",
+        "expectedFamily": "user_visible",
+        "severity": "semantic"
+      },
+      {
+        "changeId": "commit-cefba8f",
+        "audience": "all",
+        "expectedFamily": "user_visible",
+        "severity": "semantic"
+      },
+      {
+        "changeId": "commit-ceeab97",
+        "audience": "all",
+        "expectedFamily": "maintenance",
+        "severity": "semantic"
+      }
+    ],
+    "markdown": {
+      "requireReleaseHeading": true,
+      "forbidDuplicateVersionHeadings": true,
+      "requireClosedFences": true
+    },
+    "compareLinkRepo": "effessdev/reptclip",
+    "compareLinkPreviousRef": "v2.0.2",
+    "compareLinkReleaseRef": "v2.0.3"
+  },
+  "gate": {
+    "zeroToleranceMetrics": [
+      "missing_release_blocking_changes",
+      "incorrect_source_links",
+      "duplicate_entries",
+      "incorrect_release_version",
+      "broken_markdown_structure"
+    ]
+  }
+}

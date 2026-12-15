@@ -1,7 +1,13 @@
 /** @type {import('jest').Config} */
 module.exports = {
   preset: 'ts-jest/presets/default-esm',
-  collectCoverageFrom: ['src/**/*.ts'],
+  // WHY: CLI evaluation runners are exercised by pnpm eval:* scripts and would
+  // otherwise dominate global coverage with process/git side effects. The pure
+  // scoring modules under src/evaluation remain in the coverage gate.
+  collectCoverageFrom: [
+    'src/**/*.ts',
+    '!src/evaluation/run-*-evaluation.ts',
+  ],
   // Floors sit about one point under the coverage measured when they were
   // set (DEVELOPER.md, Coverage). Jest checks ./src/utils/ on its own files
   // and leaves them out of global, so global is the rest of src.
