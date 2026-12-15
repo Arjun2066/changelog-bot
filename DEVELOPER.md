@@ -46,6 +46,7 @@ Alias: `@/…` → `src/` (see tsconfig.json and jest.config.cjs `moduleNameMapp
 - `pnpm test` run Jest tests (`tests/**/*.test.ts`)
 - `pnpm test:coverage` run the tests with coverage and check the floors (what CI runs, see Coverage below)
 - `pnpm eval:why` run WHY extraction evaluation
+- `pnpm eval:real-repo` run real-repository changelog evaluation baseline
 
 Handy dry-run example:
 
@@ -121,7 +122,20 @@ Each cell is the floor, then the coverage this config measured at `be41031` (Nod
 - The floors are for the whole suite. `pnpm test:coverage <path>` reports them as missed, so use `pnpm test <path>` for a focused run.
 - The floors catch a drop of one to two points in a group, not every lost test: a test file whose code other tests also reach can go without tripping them.
 - Coverage shows which code ran, not whether a generated changelog is right. It adds to checks like the WHY evaluation below rather than replacing them.
+- `src/evaluation/run-*-evaluation.ts` CLI runners are excluded from `collectCoverageFrom`; pure scoring modules in `src/evaluation/` remain gated. Runners are exercised by `pnpm eval:why` / `pnpm eval:real-repo`.
 - Cost: about 8 to 9 s for `pnpm test` and 9 to 13 s for `pnpm test:coverage` on the machine that measured the floors.
+
+## Real-repository changelog evaluation
+
+Issue #406 tracks evidence-based changelog correctness against pinned public repository history. This is separate from unit/coverage gates and from the WHY corpus.
+
+- Fixtures and methodology: `evaluations/real-repo/`
+- Runner: `pnpm eval:real-repo` (or `mise run eval_real_repo`)
+- Useful flags: `--case <id>`, `--skip-clone`, `--no-persist`, `--determinism-runs <n>`, `--output-dir <path>`
+- Reports (gitignored): `evaluations/reports/real-repo-eval-*.{json,md}`
+- Checked-in baseline snapshot: `evaluations/real-repo/BASELINE.md`
+
+The runner measures missing changes, duplicates, source links, version rendering, audience filtering, Markdown structure, and semantic classification separately. Zero-tolerance gate failures exit non-zero; semantic classification accuracy is reported without requiring 100%.
 
 ## WHY Extraction Evaluation
 

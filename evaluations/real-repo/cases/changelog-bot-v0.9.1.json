@@ -1,0 +1,97 @@
+{
+  "id": "changelog-bot-v0.9.1",
+  "description": "Compact self-repository release mixing a classification fix, docs, and release automation.",
+  "repository": "necoz-oss/changelog-bot",
+  "repoAccess": "local-workspace",
+  "relatedIssues": [406],
+  "inputs": {
+    "previousRef": "v0.9.0",
+    "previousSha": "7cbd36cfb2a705e1a23e890bdb062e1ab2ab3a17",
+    "releaseTag": "v0.9.1",
+    "releaseSha": "770f545727a96d730a27a125cabdab4571447bd0",
+    "releaseName": "0.9.1",
+    "releaseBodyFile": "release-bodies/changelog-bot-v0.9.1.md",
+    "noAi": true
+  },
+  "evidence": {
+    "summary": "Inspected git history v0.9.0..v0.9.1 and the pinned GitHub release notes. PR #247 is a deterministic classification fix (maintainer-facing). PR #245 is changelog docs. PR #248 is the release automation bump.",
+    "expectedRelevantChanges": [
+      {
+        "id": "pr-247",
+        "match": {
+          "pr": 247,
+          "titleIncludes": "categorize release automation as chore"
+        },
+        "sourceEvidence": "Commit 5c0ad73053ce95daae60897c8df0207e4e8e11e1 — fix(classification): categorize release automation as chore",
+        "userVisible": false,
+        "expectedCategoryFamily": "user_visible_or_maintenance",
+        "impact": "non-blocking",
+        "notes": "Title uses fix: prefix but the change is maintainer tooling. Accept Fixed or Chore for semantic scoring; audience:user may filter Chore."
+      },
+      {
+        "id": "pr-245",
+        "match": { "pr": 245 },
+        "sourceEvidence": "docs(changelog): 0.9.0 merge via PR #245",
+        "userVisible": false,
+        "expectedCategoryFamily": "maintenance",
+        "impact": "non-blocking"
+      },
+      {
+        "id": "pr-248",
+        "match": { "pr": 248 },
+        "sourceEvidence": "Release: 0.9.1 automation via PR #248",
+        "userVisible": false,
+        "expectedCategoryFamily": "maintenance",
+        "impact": "non-blocking"
+      }
+    ]
+  },
+  "expectations": {
+    "versionLabel": "v0.9.1",
+    "requiredSourceLinks": [
+      { "pr": 247, "audiences": ["all"] },
+      { "pr": 245, "audiences": ["all"] },
+      { "pr": 248, "audiences": ["all"] }
+    ],
+    "audience": {
+      "all": {
+        "mustInclude": ["pr-247", "pr-245", "pr-248"]
+      },
+      "user": {
+        "mustExclude": ["pr-245", "pr-248"],
+        "notes": "PR #247 may appear under Fixed (survives user audience) or be filtered if classified as Chore. Do not treat either outcome as a zero-tolerance failure in this baseline."
+      }
+    },
+    "classification": [
+      {
+        "changeId": "pr-245",
+        "audience": "all",
+        "expectedFamily": "maintenance",
+        "severity": "semantic"
+      },
+      {
+        "changeId": "pr-248",
+        "audience": "all",
+        "expectedFamily": "maintenance",
+        "severity": "semantic"
+      }
+    ],
+    "markdown": {
+      "requireReleaseHeading": true,
+      "forbidDuplicateVersionHeadings": true,
+      "requireClosedFences": true
+    },
+    "compareLinkRepo": "necoz-oss/changelog-bot",
+    "compareLinkPreviousRef": "v0.9.0",
+    "compareLinkReleaseRef": "v0.9.1"
+  },
+  "gate": {
+    "zeroToleranceMetrics": [
+      "missing_release_blocking_changes",
+      "incorrect_source_links",
+      "duplicate_entries",
+      "incorrect_release_version",
+      "broken_markdown_structure"
+    ]
+  }
+}

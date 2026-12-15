@@ -1,0 +1,99 @@
+{
+  "id": "changelog-bot-v0.11.1",
+  "description": "Self-repository release with authored intro prose plus docs/chore changes after the Necoz org migration.",
+  "repository": "necoz-oss/changelog-bot",
+  "repoAccess": "local-workspace",
+  "relatedIssues": [406],
+  "inputs": {
+    "previousRef": "v0.11.0",
+    "previousSha": "8e6a336f6568fdf3685490a4e9ca3fe70983b99d",
+    "releaseTag": "v0.11.1",
+    "releaseSha": "feae0882e731e105e8124529939655c4bc49a695",
+    "releaseName": "0.11.1",
+    "releaseBodyFile": "release-bodies/changelog-bot-v0.11.1.md",
+    "noAi": true
+  },
+  "evidence": {
+    "summary": "Inspected v0.11.0..v0.11.1. PR #293 retargets GitHub links to necoz-oss and moves the floating v0 tag (maintainer/release ops). PR #292 is changelog docs. PR #294 is release automation. The pinned release notes also preserve an authored intro section.",
+    "expectedRelevantChanges": [
+      {
+        "id": "pr-292",
+        "match": { "pr": 292 },
+        "sourceEvidence": "docs(changelog): 0.11.0 via PR #292",
+        "userVisible": false,
+        "expectedCategoryFamily": "maintenance",
+        "impact": "non-blocking"
+      },
+      {
+        "id": "pr-293",
+        "match": { "pr": 293, "titleIncludes": "necoz-oss" },
+        "sourceEvidence": "Commits a5d24c7 and b6fd0f4 under PR #293 — org migration / floating tag hygiene",
+        "userVisible": false,
+        "expectedCategoryFamily": "maintenance",
+        "impact": "non-blocking"
+      },
+      {
+        "id": "pr-294",
+        "match": { "pr": 294 },
+        "sourceEvidence": "Release: 0.11.1 via PR #294",
+        "userVisible": false,
+        "expectedCategoryFamily": "maintenance",
+        "impact": "non-blocking"
+      }
+    ]
+  },
+  "expectations": {
+    "versionLabel": "v0.11.1",
+    "requiredSourceLinks": [
+      { "pr": 292, "audiences": ["all"] },
+      { "pr": 293, "audiences": ["all"] },
+      { "pr": 294, "audiences": ["all"] }
+    ],
+    "audience": {
+      "all": {
+        "mustInclude": ["pr-292", "pr-293", "pr-294"]
+      },
+      "user": {
+        "mustExclude": ["pr-292", "pr-293", "pr-294"],
+        "allowNoChanges": true
+      }
+    },
+    "classification": [
+      {
+        "changeId": "pr-292",
+        "audience": "all",
+        "expectedFamily": "maintenance",
+        "severity": "semantic"
+      },
+      {
+        "changeId": "pr-293",
+        "audience": "all",
+        "expectedFamily": "maintenance",
+        "severity": "semantic"
+      },
+      {
+        "changeId": "pr-294",
+        "audience": "all",
+        "expectedFamily": "maintenance",
+        "severity": "semantic"
+      }
+    ],
+    "markdown": {
+      "requireReleaseHeading": true,
+      "forbidDuplicateVersionHeadings": true,
+      "requireClosedFences": true
+    },
+    "compareLinkRepo": "necoz-oss/changelog-bot",
+    "compareLinkPreviousRef": "v0.11.0",
+    "compareLinkReleaseRef": "v0.11.1"
+  },
+  "gate": {
+    "zeroToleranceMetrics": [
+      "missing_release_blocking_changes",
+      "incorrect_source_links",
+      "duplicate_entries",
+      "incorrect_release_version",
+      "broken_markdown_structure"
+    ]
+  }
+}

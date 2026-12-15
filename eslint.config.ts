@@ -10,7 +10,12 @@ export default defineConfig([
     extends: ['js/recommended'],
     languageOptions: { globals: globals.node },
   },
-  globalIgnores(['dist/*', 'docs/.next/*', 'docs/public/*']),
+  globalIgnores([
+    'dist/*',
+    'docs/.next/*',
+    'docs/public/*',
+    'evaluations/real-repo/.cache/*',
+  ]),
   tseslint.configs.recommended,
   {
     files: ['./tests/**/*.ts'],

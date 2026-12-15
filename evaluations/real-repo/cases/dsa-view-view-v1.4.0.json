@@ -1,0 +1,109 @@
+{
+  "id": "dsa-view-view-v1.4.0",
+  "description": "External public app repository with mixed user-visible features, dependency bumps, and docs. Expectations are a curated evidence-backed subset, not an exhaustive change ledger.",
+  "repository": "nyaomaru/dsa-view-view",
+  "repoAccess": "clone-required",
+  "cloneUrl": "https://github.com/nyaomaru/dsa-view-view.git",
+  "relatedIssues": [406],
+  "inputs": {
+    "previousRef": "v1.3.0",
+    "previousSha": "13cd6771f7a3dc4b4ffbf02f872e812afe7c637a",
+    "releaseTag": "v1.4.0",
+    "releaseSha": "b1a2b1f6c9299bfdef0c4c82a0735ff8c8327599",
+    "releaseName": "1.4.0",
+    "releaseBodyFile": "release-bodies/dsa-view-view-v1.4.0.md",
+    "noAi": true
+  },
+  "evidence": {
+    "summary": "Pinned tag SHAs and GitHub release notes for v1.4.0. Curated must-include items were verified via PR titles/files: #99 adds First Missing Positive visualization UI; #127 removes the mobile header logo; #92 is a Dependabot dependency bump. Exhaustive completeness across the ~100-commit range is intentionally NOT_EVALUATED.",
+    "expectedRelevantChanges": [
+      {
+        "id": "pr-99",
+        "match": { "pr": 99, "titleIncludes": "First Missing Positive" },
+        "sourceEvidence": "PR #99 adds first-missing-positive visualizer components under src/features/visualization/",
+        "userVisible": true,
+        "expectedCategoryFamily": "user_visible",
+        "impact": "non-blocking",
+        "notes": "User-facing visualization feature. Non-blocking for changelog-bot v1 gate because this is an external baseline sample, not a changelog-bot product defect."
+      },
+      {
+        "id": "pr-127",
+        "match": {
+          "pr": 127,
+          "titleIncludes": "remove logo from mobile header"
+        },
+        "sourceEvidence": "PR #127 edits src/widgets/header/ui/header.tsx to hide the mobile logo",
+        "userVisible": true,
+        "expectedCategoryFamily": "user_visible",
+        "impact": "non-blocking"
+      },
+      {
+        "id": "pr-92",
+        "match": { "pr": 92, "titleIncludes": "minor-and-patch" },
+        "sourceEvidence": "Dependabot minor/patch group bump in pinned release notes",
+        "userVisible": false,
+        "expectedCategoryFamily": "maintenance",
+        "impact": "non-blocking"
+      }
+    ],
+    "limitations": [
+      "Range v1.3.0...v1.4.0 contains many commits/PRs; only curated changes are scored for missing/audience metrics.",
+      "Pinned release notes also list Release: 1.3.0 / 1.4.0 automation entries; those are not part of the curated subset."
+    ]
+  },
+  "expectations": {
+    "versionLabel": "v1.4.0",
+    "requiredSourceLinks": [
+      { "pr": 99, "audiences": ["all", "user"] },
+      { "pr": 127, "audiences": ["all", "user"] },
+      { "pr": 92, "audiences": ["all"] }
+    ],
+    "audience": {
+      "all": {
+        "mustInclude": ["pr-99", "pr-127", "pr-92"]
+      },
+      "user": {
+        "mustInclude": ["pr-99", "pr-127"],
+        "mustExclude": ["pr-92"]
+      }
+    },
+    "classification": [
+      {
+        "changeId": "pr-99",
+        "audience": "all",
+        "expectedFamily": "user_visible",
+        "severity": "semantic"
+      },
+      {
+        "changeId": "pr-127",
+        "audience": "all",
+        "expectedFamily": "user_visible",
+        "severity": "semantic"
+      },
+      {
+        "changeId": "pr-92",
+        "audience": "all",
+        "expectedFamily": "maintenance",
+        "severity": "semantic"
+      }
+    ],
+    "markdown": {
+      "requireReleaseHeading": true,
+      "forbidDuplicateVersionHeadings": true,
+      "requireClosedFences": true
+    },
+    "compareLinkRepo": "nyaomaru/dsa-view-view",
+    "compareLinkPreviousRef": "v1.3.0",
+    "compareLinkReleaseRef": "v1.4.0",
+    "exhaustiveMissingChanges": false
+  },
+  "gate": {
+    "zeroToleranceMetrics": [
+      "missing_release_blocking_changes",
+      "incorrect_source_links",
+      "duplicate_entries",
+      "incorrect_release_version",
+      "broken_markdown_structure"
+    ]
+  }
+}
