@@ -36,12 +36,12 @@ Exit code: `1` (zero-tolerance failure present)
 
 Exit-code policy (updated in PR #476 follow-up):
 
-- `0` only when every case is evaluated and zero-tolerance is clean
-- `1` on zero-tolerance failures (this baseline)
+- `0` only when every case is evaluated and zero-tolerance + determinism checks are clean
+- `1` on zero-tolerance failures (this baseline) or checked determinism mismatches
 - `2` when any case is `NOT_EVALUATED` (including mixed PASS / NOT_EVALUATED)
 - `3` only with `--exploratory` when evidence is incomplete (not release-gate success)
 
-Determinism: `--determinism-runs N` executes exactly N runs per audience; this baseline used `N=2`.
+Determinism: `--determinism-runs N` executes exactly N runs per audience; this baseline used `N=2` (`runsExecuted: 2`, matched). `N=1` remains `NOT_CHECKED`.
 
 ## Case results
 

@@ -22,6 +22,7 @@ import {
 } from '@/evaluation/real-repo-evaluation.js';
 import {
   compareDeterminismRuns,
+  countDeterminismFailures,
   parseCaseFilters,
   parseRunnerOptions,
   resolveRealRepoEvalExitCode,
@@ -302,12 +303,13 @@ describe('scoreAudienceRun', () => {
 });
 
 describe('resolveRealRepoEvalExitCode', () => {
-  test('returns 0 only for complete evidence without zero-tolerance failures', () => {
+  test('returns 0 only for complete evidence without zero-tolerance or determinism failures', () => {
     expect(
       resolveRealRepoEvalExitCode({
         caseCount: 2,
         notEvaluated: 0,
         zeroToleranceFailures: 0,
+        determinismFailures: 0,
       }),
     ).toBe(0);
   });
@@ -318,6 +320,18 @@ describe('resolveRealRepoEvalExitCode', () => {
         caseCount: 4,
         notEvaluated: 0,
         zeroToleranceFailures: 1,
+        determinismFailures: 0,
+      }),
+    ).toBe(1);
+  });
+
+  test('returns 1 when metrics pass but determinism mismatches', () => {
+    expect(
+      resolveRealRepoEvalExitCode({
+        caseCount: 1,
+        notEvaluated: 0,
+        zeroToleranceFailures: 0,
+        determinismFailures: 1,
       }),
     ).toBe(1);
   });
@@ -328,6 +342,7 @@ describe('resolveRealRepoEvalExitCode', () => {
         caseCount: 3,
         notEvaluated: 1,
         zeroToleranceFailures: 0,
+        determinismFailures: 0,
       }),
     ).toBe(2);
   });
@@ -338,6 +353,7 @@ describe('resolveRealRepoEvalExitCode', () => {
         caseCount: 2,
         notEvaluated: 2,
         zeroToleranceFailures: 0,
+        determinismFailures: 0,
       }),
     ).toBe(2);
   });
@@ -349,6 +365,7 @@ describe('resolveRealRepoEvalExitCode', () => {
           caseCount: 3,
           notEvaluated: 1,
           zeroToleranceFailures: 0,
+          determinismFailures: 0,
         },
         { exploratory: true },
       ),
@@ -362,6 +379,21 @@ describe('resolveRealRepoEvalExitCode', () => {
           caseCount: 2,
           notEvaluated: 1,
           zeroToleranceFailures: 1,
+          determinismFailures: 0,
+        },
+        { exploratory: true },
+      ),
+    ).toBe(1);
+  });
+
+  test('keeps determinism failures at exit 1 even in exploratory mode', () => {
+    expect(
+      resolveRealRepoEvalExitCode(
+        {
+          caseCount: 1,
+          notEvaluated: 0,
+          zeroToleranceFailures: 0,
+          determinismFailures: 1,
         },
         { exploratory: true },
       ),
@@ -395,16 +427,55 @@ describe('resolveRealRepoEvalExitCode', () => {
       },
       limitations: ['clone unavailable'],
     };
-    const summary = summarizeRealRepoScores([passed, unevaluated]);
+    const summary = {
+      ...summarizeRealRepoScores([passed, unevaluated]),
+      determinismFailures: 0,
+    };
     expect(summary.passed).toBe(1);
     expect(summary.notEvaluated).toBe(1);
     expect(resolveRealRepoEvalExitCode(summary)).toBe(2);
     expect(resolveRealRepoEvalExitCode(summary, { exploratory: true })).toBe(3);
   });
+
+  test('blocks release-gate success when only determinism fails', () => {
+    const passedCase: RealRepoCaseScore = {
+      caseId: 'otherwise-passing',
+      status: 'PASS',
+      zeroToleranceFailed: false,
+      audiences: [],
+      semanticClassification: {
+        evaluated: 1,
+        correct: 1,
+        incorrect: 0,
+        notEvaluated: 0,
+      },
+      limitations: ['Markdown mismatched across 2 runs for audience(s): all'],
+    };
+    const scoreSummary = summarizeRealRepoScores([passedCase]);
+    const determinismFailures = countDeterminismFailures([
+      {
+        determinism: {
+          checked: true,
+          matched: false,
+          runsExecuted: 2,
+          detail: 'Markdown mismatched across 2 runs for audience(s): all',
+        },
+      },
+    ]);
+    expect(scoreSummary.passed).toBe(1);
+    expect(scoreSummary.zeroToleranceFailures).toBe(0);
+    expect(determinismFailures).toBe(1);
+    expect(
+      resolveRealRepoEvalExitCode({
+        ...scoreSummary,
+        determinismFailures,
+      }),
+    ).toBe(1);
+  });
 });
 
 describe('compareDeterminismRuns', () => {
-  test('N=1 does not claim a multi-run comparison', () => {
+  test('N=1 is NOT_CHECKED and does not claim determinism passed', () => {
     const result = compareDeterminismRuns(
       new Map([
         ['all', ['markdown-a']],
@@ -412,13 +483,12 @@ describe('compareDeterminismRuns', () => {
       ]),
       1,
     );
-    expect(result).toEqual({
-      checked: false,
-      matched: null,
-      runsExecuted: 1,
-      detail:
-        'Single run executed; determinism comparison requires --determinism-runs >= 2',
-    });
+    expect(result.checked).toBe(false);
+    expect(result.matched).toBeNull();
+    expect(result.runsExecuted).toBe(1);
+    expect(result.detail).toContain('NOT_CHECKED');
+    expect(result.detail.toLowerCase()).not.toContain('identical');
+    expect(countDeterminismFailures([{ determinism: result }])).toBe(0);
   });
 
   test('N=2 reports exactly two executions when Markdown matches', () => {

@@ -57,16 +57,16 @@ pnpm eval:real-repo -- --no-persist
 pnpm eval:real-repo -- --exploratory  # incomplete evidence exits 3, not release-gate success
 ```
 
-`--determinism-runs N` executes exactly N dry-runs per audience. Comparison requires `N >= 2`; reports include `runsExecuted` and never claim more executions than occurred.
+`--determinism-runs N` executes exactly N dry-runs per audience. Comparison requires `N >= 2`; `N=1` is explicitly `NOT_CHECKED` (not a determinism pass). Reports include `runsExecuted` and never claim more executions than occurred. A checked Markdown mismatch is a release-gate failure (`exit 1`), even when every other metric passes.
 
 ### Exit codes (release-gate mode)
 
-| Code | Meaning                                                                             |
-| ---- | ----------------------------------------------------------------------------------- |
-| `0`  | Release-gate success: every case evaluated, no zero-tolerance failures              |
-| `1`  | Zero-tolerance correctness failure                                                  |
-| `2`  | Incomplete evidence (`NOT_EVALUATED` present, including mixed PASS / NOT_EVALUATED) |
-| `3`  | `--exploratory` run with incomplete evidence (explicitly not release-gate success)  |
+| Code | Meaning                                                                               |
+| ---- | ------------------------------------------------------------------------------------- |
+| `0`  | Release-gate success: every case evaluated, no zero-tolerance or determinism failures |
+| `1`  | Zero-tolerance correctness failure, or checked determinism mismatch                   |
+| `2`  | Incomplete evidence (`NOT_EVALUATED` present, including mixed PASS / NOT_EVALUATED)   |
+| `3`  | `--exploratory` run with incomplete evidence (explicitly not release-gate success)    |
 
 Environment:
 

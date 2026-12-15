@@ -63,28 +63,45 @@ export type RealRepoEvalExitSummary = {
   caseCount: number;
   notEvaluated: number;
   zeroToleranceFailures: number;
+  /** Cases where repeated runs produced mismatched Markdown. */
+  determinismFailures: number;
 };
 
 /**
  * Resolve the process exit code for a real-repository evaluation run.
- * WHY: Release-gate success must require complete evidence. A mixed PASS +
- * NOT_EVALUATED suite previously fell through to 0 and could look green.
+ * WHY: Release-gate success must require complete evidence and stable output.
+ * Mixed PASS + NOT_EVALUATED, or checked determinism mismatches, must not look
+ * like a green release gate.
  * @param summary Aggregated case counters.
  * @param options Mode flags; exploratory softens incomplete evidence to exit 3.
- * @returns 0 release-gate success; 1 zero-tolerance failure; 2 incomplete
- *   evidence (default); 3 exploratory incomplete evidence (not a release gate).
+ * @returns 0 release-gate success; 1 zero-tolerance or determinism failure;
+ *   2 incomplete evidence (default); 3 exploratory incomplete evidence.
  */
 export function resolveRealRepoEvalExitCode(
   summary: RealRepoEvalExitSummary,
   options: { exploratory?: boolean } = {},
 ): number {
-  if (summary.zeroToleranceFailures > 0) {
+  if (summary.zeroToleranceFailures > 0 || summary.determinismFailures > 0) {
     return 1;
   }
   if (summary.caseCount === 0 || summary.notEvaluated > 0) {
     return options.exploratory ? 3 : 2;
   }
   return 0;
+}
+
+/**
+ * Count cases whose determinism check ran and found mismatched Markdown.
+ * @param results Per-case execution results.
+ * @returns Number of checked determinism failures.
+ */
+export function countDeterminismFailures(
+  results: readonly { determinism: DeterminismCheckResult }[],
+): number {
+  return results.filter(
+    (result) =>
+      result.determinism.checked && result.determinism.matched === false,
+  ).length;
 }
 
 /**
@@ -105,8 +122,8 @@ export function compareDeterminismRuns(
       runsExecuted,
       detail:
         runsExecuted < 1
-          ? 'Determinism check skipped (determinism-runs < 1)'
-          : 'Single run executed; determinism comparison requires --determinism-runs >= 2',
+          ? 'Determinism NOT_CHECKED (determinism-runs < 1)'
+          : 'Determinism NOT_CHECKED (single run; comparison requires --determinism-runs >= 2)',
     };
   }
 
@@ -541,7 +558,9 @@ export function executeRealRepoCase(
 
 function formatReportMarkdown(params: {
   results: CaseExecutionResult[];
-  summary: ReturnType<typeof summarizeRealRepoScores>;
+  summary: ReturnType<typeof summarizeRealRepoScores> & {
+    determinismFailures: number;
+  };
   options: RunnerOptions;
   startedAt: string;
   exitCode: number;
@@ -565,6 +584,7 @@ function formatReportMarkdown(params: {
     `- FAIL: ${params.summary.failed}`,
     `- NOT_EVALUATED: ${params.summary.notEvaluated}`,
     `- Zero-tolerance failures: ${params.summary.zeroToleranceFailures}`,
+    `- Determinism failures: ${params.summary.determinismFailures}`,
     `- Semantic classification correct/evaluated: ${params.summary.semanticCorrect}/${params.summary.semanticEvaluated}`,
     `- Semantic classification incorrect: ${params.summary.semanticIncorrect}`,
     '',
@@ -664,9 +684,14 @@ export async function main(argv: string[] = process.argv): Promise<number> {
     }
   }
 
-  const summary = summarizeRealRepoScores(
+  const scoreSummary = summarizeRealRepoScores(
     results.map((result) => result.score),
   );
+  const determinismFailures = countDeterminismFailures(results);
+  const summary = {
+    ...scoreSummary,
+    determinismFailures,
+  };
   const exitCode = resolveRealRepoEvalExitCode(summary, {
     exploratory: options.exploratory,
   });
