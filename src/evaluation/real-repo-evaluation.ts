@@ -247,6 +247,39 @@ const MAINTENANCE_SECTIONS = new Set<string>([
 const VERSION_HEADING_RE =
   /^##\s+\[([^\]]+)\](?:\s+-\s+(\d{4}-\d{2}-\d{2}))?\s*$/;
 const SECTION_HEADING_RE = /^###\s+(.+?)\s*$/;
+/**
+ * Fence delimiter line: a run of 3+ backticks or tildes, then optional info string.
+ * WHY: CommonMark lets tildes open fences and only a matching character and an
+ * at-least-as-long run close one, so headings inside examples are not release content.
+ */
+const FENCE_DELIMITER_RE = /^(`{3,}|~{3,})(.*)$/;
+
+/** Opening fence state tracked while scanning Markdown lines. */
+type OpenFence = {
+  /** Delimiter character: '`' or '~'. */
+  character: string;
+  /** Length of the opening delimiter run. */
+  length: number;
+};
+
+/**
+ * Check whether a fence delimiter line closes the currently open fence.
+ * @param fenceMatch Match of FENCE_DELIMITER_RE on the candidate line.
+ * @param openFence Fence opened earlier in the document.
+ * @returns True when the character matches, the run is long enough, and no info string follows.
+ */
+function closesFence(
+  fenceMatch: RegExpExecArray,
+  openFence: OpenFence,
+): boolean {
+  const delimiterRun = fenceMatch[1] ?? '';
+  const trailingText = fenceMatch[2] ?? '';
+  return (
+    trailingText.trim() === '' &&
+    delimiterRun.charAt(0) === openFence.character &&
+    delimiterRun.length >= openFence.length
+  );
+}
 const BULLET_RE =
   /^- (.+?)(?: by @[^\s]+)?(?: in \[#(\d+)\]\((https?:\/\/[^)]+)\))?\s*$/;
 const COMPARE_URL_RE =
@@ -323,15 +356,23 @@ export function parseChangelogRelease(
   const versionHeadings: string[] = [];
   const entries: ParsedChangelogEntry[] = [];
   let currentSection = '';
-  let fenceOpen = false;
+  let openFence: OpenFence | null = null;
 
   for (const line of lines) {
     const trimmed = line.trimEnd();
-    if (/^```/.test(trimmed)) {
-      fenceOpen = !fenceOpen;
+    const fenceMatch = FENCE_DELIMITER_RE.exec(trimmed);
+    if (openFence) {
+      if (fenceMatch && closesFence(fenceMatch, openFence)) openFence = null;
       continue;
     }
-    if (fenceOpen) continue;
+    if (fenceMatch) {
+      const delimiterRun = fenceMatch[1] ?? '';
+      openFence = {
+        character: delimiterRun.charAt(0),
+        length: delimiterRun.length,
+      };
+      continue;
+    }
 
     const versionMatch = VERSION_HEADING_RE.exec(trimmed);
     if (versionMatch) {
@@ -383,7 +424,7 @@ export function parseChangelogRelease(
     versionLabel,
     entries,
     compareUrls,
-    unclosedFence: fenceOpen,
+    unclosedFence: openFence !== null,
     duplicateVersionHeadings,
   };
 }

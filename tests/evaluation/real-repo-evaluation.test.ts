@@ -126,6 +126,34 @@ describe('parseDryRunStdout', () => {
     ]);
   });
 
+  test('ignores changelog-looking lines inside tilde fences', () => {
+    const parsed = parseChangelogRelease(
+      [
+        '## [v1.0.0] - 2026-01-01',
+        '',
+        '### Fixed',
+        '',
+        '- real entry',
+        '',
+        '~~~markdown',
+        '## [v0.9.0] - 2025-01-01',
+        '### Added',
+        '- code example bullet',
+        '```',
+        '~~~',
+        '',
+        '- after fence',
+      ].join('\n'),
+      'release',
+    );
+    expect(parsed.unclosedFence).toBe(false);
+    expect(parsed.duplicateVersionHeadings).toEqual([]);
+    expect(parsed.entries.map((entry) => entry.title)).toEqual([
+      'real entry',
+      'after fence',
+    ]);
+  });
+
   test('returns empty parse data when dry-run has no changelog body', () => {
     const parsed = parseDryRunStdout(
       'Release outcome: no-changes\nNo user-facing changes found\n',
