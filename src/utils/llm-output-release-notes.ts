@@ -8,7 +8,10 @@ import {
   parseReleaseNotes,
   buildSectionFromRelease,
 } from '@/utils/release.js';
-import { applyDeterministicClassification } from '@/utils/deterministic-classification.js';
+import {
+  applyChangedFilesFallback,
+  applyDeterministicClassification,
+} from '@/utils/deterministic-classification.js';
 import { buildChangesForClassification } from '@/utils/classify-pre.js';
 import {
   fallbackCategoryAssignments,
@@ -175,9 +178,14 @@ export async function buildOutputFromReleaseNotes(
   // Phase 4: Construct authoritative deterministic ReleaseDraft upfront as the baseline
   const baselineAssignments: CategoryAssignments =
     changesForClassification.length
-      ? applyDeterministicClassification(
+      ? applyChangedFilesFallback(
           releaseChanges,
-          fallbackCategoryAssignments(changesForClassification),
+          applyDeterministicClassification(
+            releaseChanges,
+            fallbackCategoryAssignments(changesForClassification),
+            changesForClassification,
+          ),
+          params.changedFilesBySha,
           changesForClassification,
         )
       : ({} as CategoryAssignments);

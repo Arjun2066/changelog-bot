@@ -26,6 +26,8 @@ export type ChangelogRunInput = {
   existingChangelog: string;
   /** Commits included in the release range. */
   commitList: CommitLite[];
+  /** Changed paths keyed by commit SHA in the release range. */
+  changedFilesBySha: Record<string, string[]>;
   /** GitHub token, when authentication is available. */
   token?: string;
   /** Whether the selected provider has an API key. */
@@ -90,6 +92,11 @@ export async function resolveChangelogRunInput({
     { prevRef, releaseRef: rangeRef },
   );
   const commitList = deps.commitsInRange(prevRef, rangeRef, repoPath);
+  const changedFilesBySha = deps.changedFilesInRange(
+    prevRef,
+    rangeRef,
+    repoPath,
+  );
   const { token, hasProviderKey } = await deps.resolveRunCredentials(
     provider.name,
     owner,
@@ -153,6 +160,7 @@ export async function resolveChangelogRunInput({
     mergedPullRequests,
     existingChangelog,
     commitList,
+    changedFilesBySha,
     token,
     hasProviderKey,
     whyExtractor,

@@ -297,6 +297,73 @@ export function commitsInRange(
 }
 
 /**
+ * Parse `git log -z --name-only --format=%x00%H` output into changed paths.
+ * WHY: Each commit starts with an empty field (the `%x00` in the format) and
+ * then its SHA. Git never prints an empty path, so that empty field marks the
+ * next commit whatever the paths contain. Git puts a newline before the first
+ * path of a commit, and a commit without paths (a merge) has none.
+ * @param logOutput Raw output from git log.
+ * @returns Changed paths keyed by commit SHA, or null when the output has another shape.
+ */
+export function parseChangedFilesFromLog(
+  logOutput: string,
+): Record<string, string[]> | null {
+  const filesBySha: Record<string, string[]> = {};
+  const fields = logOutput.split('\0');
+  let files: string[] | undefined;
+
+  for (let index = 0; index < fields.length; index += 1) {
+    const field = fields[index];
+    if (field === '') {
+      const sha = fields[index + 1];
+      if (sha === undefined) break;
+      if (!SAFE_SHA_PATTERN.test(sha)) return null;
+      files = [];
+      filesBySha[sha] = files;
+      index += 1;
+      continue;
+    }
+    if (!files) return null;
+    files.push(files.length === 0 ? field.replace(/^\n/, '') : field);
+  }
+
+  return filesBySha;
+}
+
+/**
+ * List the paths each commit in a range changed.
+ * WHY: Issue #419 uses changed paths only for commits whose titles give no
+ * category signal. Reading them with one separate `git log` over the same
+ * range leaves `commitsInRange` and its records unchanged.
+ * @param prev Previous git ref.
+ * @param next Target git ref.
+ * @param repoPath Optional repository path.
+ * @returns Changed paths keyed by full commit SHA; empty when Git cannot list them.
+ */
+export function changedFilesInRange(
+  prev: string,
+  next: string,
+  repoPath = '.',
+): Record<string, string[]> {
+  assertSafeGitRef(prev, 'previous ref');
+  assertSafeGitRef(next, 'next ref');
+  assertSafePath(repoPath, 'repository path');
+
+  const logOutput = tryRun([
+    '-C',
+    repoPath,
+    'log',
+    '-z',
+    '--name-only',
+    '--no-renames',
+    '--format=%x00%H',
+    `${prev}..${next}`,
+  ]);
+  if (logOutput === null) return {};
+  return parseChangedFilesFromLog(logOutput) ?? {};
+}
+
+/**
  * Get the commit date (YYYY-MM-DD) for a given ref/tag.
  * WHY: Use the release/tag commit date for the changelog entry instead of the generation time.
  * @param ref Git ref or tag (e.g., a tag like "v1.2.3" or a SHA).

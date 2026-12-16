@@ -1,4 +1,5 @@
 import {
+  changedFilesInRange,
   commitsInRange,
   currentBranch,
   gitMergedPRs,
@@ -49,6 +50,8 @@ export type ChangelogRunDependencies = {
   gitMergedPRs: typeof gitMergedPRs;
   /** Read commits in the release range. */
   commitsInRange: typeof commitsInRange;
+  /** Read the paths each commit in the release range changed. */
+  changedFilesInRange: typeof changedFilesInRange;
   /** Read the currently checked-out branch name. */
   currentBranch: typeof currentBranch;
   /** Resolve a branch PR number from remote git refs. */
@@ -105,6 +108,7 @@ const defaultDependencies: ChangelogRunDependencies = {
   resolveReleasePlan,
   gitMergedPRs,
   commitsInRange,
+  changedFilesInRange,
   currentBranch,
   tryFindPullRequestNumberForBranch,
   prepareExistingChangelog,

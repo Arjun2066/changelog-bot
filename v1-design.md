@@ -287,7 +287,9 @@ Precedence:
 2. Conventional commit type.
 3. Strong semantic signals.
 4. Weak semantic signals.
-5. `Chore` fallback.
+5. `Chore` fallback. A commit item whose titles give no signal goes to
+   `Changed` instead when the commit changed a path outside CI and tool
+   settings, docs, tests, lockfiles, and package manifests (#419).
 
 Acceptance criteria:
 

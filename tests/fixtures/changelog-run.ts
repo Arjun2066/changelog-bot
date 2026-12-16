@@ -201,6 +201,7 @@ export function createChangelogRunDeps(
     resolveReleasePlan: jest.fn(() => defaultReleasePlan),
     gitMergedPRs: jest.fn(() => ''),
     commitsInRange: jest.fn(() => []),
+    changedFilesInRange: jest.fn(() => ({})),
     currentBranch: jest.fn(() => 'main'),
     tryFindPullRequestNumberForBranch: jest.fn(() => null),
     prepareExistingChangelog: jest.fn(() => 'existing changelog'),

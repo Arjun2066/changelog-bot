@@ -25,6 +25,7 @@ import type {
 } from '@/types/changelog.js';
 import type { ReleaseChange } from '@/types/release.js';
 import { bestCategory, scoreCategories } from '@/utils/category-score.js';
+import { hasNonMaintenancePath } from '@/utils/changed-files.js';
 import { isDependencyUpdateTitle } from '@/utils/dependency-update.js';
 import { isRevertTitle } from '@/utils/conventional.js';
 
@@ -395,6 +396,54 @@ export function applyDeterministicClassification(
       currentCategory,
       decision,
     );
+  }
+
+  return adjusted;
+}
+
+/**
+ * Move commit changes left in the `Chore` fallback to `Changed` when the
+ * commit changed a path outside repository maintenance.
+ * WHY: Issue #419. A commit title that matches no rule lands in `Chore`, next
+ * to version bumps, and `--audience user` then drops it. The changed paths
+ * are the only evidence left: a commit that touched anything besides CI and
+ * tool settings, docs, tests, lockfiles, and package manifests goes to
+ * `Changed`, because the title gives no signal for `Added` or `Fixed`. A
+ * product change is not necessarily user-facing, so this stays a narrow
+ * fallback: titles with any signal, pull request items, and categories other
+ * than the `Chore` fallback are left as they are.
+ * @param changes Canonical release changes.
+ * @param assignments Assignments after deterministic classification.
+ * @param changedFilesBySha Changed paths keyed by commit SHA.
+ * @param classificationChanges Normalized titles sent to the provider.
+ * @returns Assignments with path-backed fallbacks moved to `Changed`.
+ */
+export function applyChangedFilesFallback(
+  changes: readonly ReleaseChange[],
+  assignments: CategoryAssignments,
+  changedFilesBySha: Readonly<Record<string, readonly string[]>> = {},
+  classificationChanges: readonly ClassificationChange[] = [],
+): CategoryAssignments {
+  const adjusted = { ...assignments };
+  const classificationTitles = new Map(
+    classificationChanges.map(({ id, title }) => [id, title]),
+  );
+  const classificationBreaking = new Map(
+    classificationChanges.map(({ id, breaking }) => [id, breaking]),
+  );
+
+  for (const change of changes) {
+    if (change.origin.kind !== 'commit') continue;
+    if (adjusted[change.id] !== SECTION_CHORE) continue;
+    const paths = changedFilesBySha[change.origin.sha];
+    if (!paths || !hasNonMaintenancePath(paths)) continue;
+    const decision = strongestClassification(
+      changeTitles(change, classificationTitles.get(change.id)),
+      change.breaking ?? classificationBreaking.get(change.id),
+    );
+    if (decision.signal === 'fallback') {
+      adjusted[change.id] = SECTION_CHANGED;
+    }
   }
 
   return adjusted;
