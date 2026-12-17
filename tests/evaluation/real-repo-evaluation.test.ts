@@ -235,6 +235,136 @@ describe('scoreAudienceRun', () => {
     expect(byName.compare_link_refs).toBe('PASS');
   });
 
+  test('fails a required PR link that points at an unrelated repository with the same PR number', () => {
+    const evaluationCase = loadCase('changelog-bot-v0.9.1');
+    const parsed = parseChangelogRelease(
+      [
+        '# Changelog',
+        '',
+        '## [v0.9.1] - 2026-10-18',
+        '',
+        '### Fixed',
+        '',
+        '- categorize release automation as chore by @nyaomaru in [#247](https://github.com/unrelated-owner/other-repo/pull/247)',
+        '',
+        '### Docs',
+        '',
+        '- 0.9.0 by @github-actions[bot] in [#245](https://github.com/necoz-oss/changelog-bot/pull/245)',
+        '',
+        '### Chore',
+        '',
+        '- Release: 0.9.1 by @github-actions[bot] in [#248](https://github.com/necoz-oss/changelog-bot/pull/248)',
+        '',
+        '[v0.9.1]: https://github.com/necoz-oss/changelog-bot/compare/v0.9.0...v0.9.1',
+      ].join('\n'),
+      'release',
+    );
+
+    const metrics = scoreAudienceRun(evaluationCase, 'all', parsed);
+    const sourceLinkMetric = metrics.find(
+      (metric) => metric.metric === 'incorrect_source_links',
+    );
+    expect(sourceLinkMetric?.status).toBe('FAIL');
+    expect(sourceLinkMetric?.detail).toContain('unrelated-owner/other-repo');
+  });
+
+  describe('PR source link repository verification', () => {
+    const v091ReleaseWithPr247 = (pr247Url: string): string =>
+      [
+        '# Changelog',
+        '',
+        '## [v0.9.1] - 2026-10-18',
+        '',
+        '### Fixed',
+        '',
+        `- categorize release automation as chore by @nyaomaru in [#247](${pr247Url})`,
+        '',
+        '### Docs',
+        '',
+        '- 0.9.0 by @github-actions[bot] in [#245](https://github.com/necoz-oss/changelog-bot/pull/245)',
+        '',
+        '### Chore',
+        '',
+        '- Release: 0.9.1 by @github-actions[bot] in [#248](https://github.com/necoz-oss/changelog-bot/pull/248)',
+        '',
+        '[v0.9.1]: https://github.com/necoz-oss/changelog-bot/compare/v0.9.0...v0.9.1',
+      ].join('\n');
+
+    const sourceLinkMetricFor = (caseId: string, markdown: string) => {
+      const metrics = scoreAudienceRun(
+        loadCase(caseId),
+        'all',
+        parseChangelogRelease(markdown, 'release'),
+      );
+      return metrics.find(
+        (metric) => metric.metric === 'incorrect_source_links',
+      );
+    };
+
+    test('PASSes a PR link in the case repository', () => {
+      const metric = sourceLinkMetricFor(
+        'changelog-bot-v0.9.1',
+        v091ReleaseWithPr247(
+          'https://github.com/necoz-oss/changelog-bot/pull/247',
+        ),
+      );
+      expect(metric?.status).toBe('PASS');
+    });
+
+    test('PASSes a PR link in the fixture-listed historical repository', () => {
+      const metric = sourceLinkMetricFor(
+        'changelog-bot-v0.9.1',
+        v091ReleaseWithPr247(
+          'https://github.com/nyaomaru/changelog-bot/pull/247',
+        ),
+      );
+      expect(metric?.status).toBe('PASS');
+    });
+
+    test('FAILs a PR link whose number only shares a prefix with the expected PR', () => {
+      const metric = sourceLinkMetricFor(
+        'changelog-bot-v0.9.1',
+        v091ReleaseWithPr247(
+          'https://github.com/nyaomaru/changelog-bot/pull/2470',
+        ),
+      );
+      expect(metric?.status).toBe('FAIL');
+      expect(metric?.detail).toContain('nyaomaru/changelog-bot/pull/247');
+      expect(metric?.detail).toContain(
+        'observed https://github.com/nyaomaru/changelog-bot/pull/2470',
+      );
+    });
+
+    test('FAILs a PR link with extra path segments after the PR number', () => {
+      const metric = sourceLinkMetricFor(
+        'changelog-bot-v0.9.1',
+        v091ReleaseWithPr247(
+          'https://github.com/necoz-oss/changelog-bot/pull/247/files',
+        ),
+      );
+      expect(metric?.status).toBe('FAIL');
+    });
+
+    test('FAILs a historical repository for a case that does not list it', () => {
+      const markdown = [
+        '# Changelog',
+        '',
+        '## [v0.11.1] - 2026-10-18',
+        '',
+        '### Fixed',
+        '',
+        '- point links at necoz-oss by @nyaomaru in [#292](https://github.com/nyaomaru/changelog-bot/pull/292)',
+        '- point links at necoz-oss by @nyaomaru in [#293](https://github.com/necoz-oss/changelog-bot/pull/293)',
+        '- Release: 0.11.1 by @github-actions[bot] in [#294](https://github.com/necoz-oss/changelog-bot/pull/294)',
+        '',
+        '[v0.11.1]: https://github.com/necoz-oss/changelog-bot/compare/v0.11.0...v0.11.1',
+      ].join('\n');
+      const metric = sourceLinkMetricFor('changelog-bot-v0.11.1', markdown);
+      expect(metric?.status).toBe('FAIL');
+      expect(metric?.detail).toContain('necoz-oss/changelog-bot/pull/292');
+    });
+  });
+
   test('flags the reptclip audience-user false negative as a zero-tolerance miss', () => {
     const evaluationCase = loadCase('reptclip-v2.0.3');
     const parsed = parseDryRunStdout(

@@ -82,6 +82,7 @@
       "requireClosedFences": true
     },
     "compareLinkRepo": "necoz-oss/changelog-bot",
+    "historicalSourceRepositories": ["nyaomaru/changelog-bot"],
     "compareLinkPreviousRef": "v0.9.0",
     "compareLinkReleaseRef": "v0.9.1"
   },
