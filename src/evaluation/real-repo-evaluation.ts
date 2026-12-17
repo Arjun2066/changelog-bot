@@ -140,6 +140,11 @@ export type RealRepoEvaluationCase = {
     classification: ClassificationExpectation[];
     markdown: MarkdownExpectation;
     compareLinkRepo: string;
+    /**
+     * Former owner/repo identifiers whose PR links are still accepted for this case.
+     * Only list explicit historical relocations; other repositories fail.
+     */
+    historicalSourceRepositories?: string[];
     compareLinkPreviousRef: string;
     compareLinkReleaseRef: string;
     /** When false, missing-change scoring only covers the curated subset. */
@@ -253,6 +258,47 @@ const COMPARE_URL_RE =
   /https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/compare\/[^\s)]+/g;
 const PR_LINK_RE =
   /\[#(\d+)\]\((https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+)\)/g;
+
+/**
+ * Repositories whose PR links count as valid for a case: the case's own repository
+ * plus any explicitly pinned historical relocations.
+ * WHY: Old release notes legitimately link to a former owner. Only fixture-listed
+ * repositories are accepted so arbitrary repositories never pass.
+ * @param evaluationCase Case whose expectations define the accepted repositories.
+ * @returns Lowercased `owner/repo` identifiers.
+ */
+function acceptedSourceRepositories(
+  evaluationCase: RealRepoEvaluationCase,
+): string[] {
+  const historical =
+    evaluationCase.expectations.historicalSourceRepositories ?? [];
+  return [evaluationCase.repository, ...historical].map((repo) =>
+    repo.toLowerCase(),
+  );
+}
+
+/**
+ * Whether a PR URL points at the expected PR number in an accepted repository.
+ * WHY: Exact path matching rejects the substring false positives of `/pull/247`
+ * matching `/pull/2470`, and extra path segments such as `/pull/247/files`.
+ * GitHub owner/repo names are case-insensitive, so comparison is lowercased.
+ * @param prUrl Full PR URL captured from the Markdown link.
+ * @param prNumber Expected PR number.
+ * @param acceptedRepositories Lowercased `owner/repo` identifiers.
+ * @returns True when the URL is `https://github.com/<accepted>/pull/<prNumber>`.
+ */
+function isAcceptedPrSourceUrl(
+  prUrl: string,
+  prNumber: number,
+  acceptedRepositories: string[],
+): boolean {
+  const urlMatch =
+    /^https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)$/.exec(prUrl);
+  if (!urlMatch) return false;
+  const repository = (urlMatch[1] ?? '').toLowerCase();
+  const urlPrNumber = Number(urlMatch[2]);
+  return urlPrNumber === prNumber && acceptedRepositories.includes(repository);
+}
 
 /**
  * Map a rendered section heading to a coarse category family.
@@ -716,6 +762,7 @@ export function scoreAudienceRun(
     );
   } else {
     const linkFailures: string[] = [];
+    const acceptedRepositories = acceptedSourceRepositories(evaluationCase);
     for (const required of requiredLinks) {
       const prLinks = [...parsed.markdown.matchAll(PR_LINK_RE)].filter(
         (match) => Number(match[1]) === required.pr,
@@ -725,9 +772,20 @@ export function scoreAudienceRun(
         continue;
       }
       const valid = prLinks.some((match) =>
-        (match[2] ?? '').includes(`/pull/${required.pr}`),
+        isAcceptedPrSourceUrl(
+          match[2] ?? '',
+          required.pr,
+          acceptedRepositories,
+        ),
       );
-      if (!valid) linkFailures.push(`invalid URL for PR #${required.pr}`);
+      if (!valid) {
+        const observedUrls = prLinks.map((match) => match[2] ?? '').join(', ');
+        linkFailures.push(
+          `invalid URL for PR #${required.pr}: expected one of ` +
+            `${acceptedRepositories.map((repo) => `${repo}/pull/${required.pr}`).join(', ')}; ` +
+            `observed ${observedUrls}`,
+        );
+      }
     }
     results.push(
       linkFailures.length
