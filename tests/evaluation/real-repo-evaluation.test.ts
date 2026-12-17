@@ -154,6 +154,30 @@ describe('parseDryRunStdout', () => {
     ]);
   });
 
+  test('keeps fences open for short or trailing-text closers', () => {
+    for (const closer of ['~~~', '```` trailing']) {
+      const parsed = parseChangelogRelease(
+        ['## [v1.0.0] - 2026-01-01', '', '````markdown', closer].join('\n'),
+        'release',
+      );
+      expect(parsed.unclosedFence).toBe(true);
+    }
+  });
+
+  test('reports mismatched delimiter as unclosed and accepts a longer closer', () => {
+    const mismatched = parseChangelogRelease(
+      ['## [v1.0.0] - 2026-01-01', '', '```', '~~~'].join('\n'),
+      'release',
+    );
+    expect(mismatched.unclosedFence).toBe(true);
+
+    const longerCloser = parseChangelogRelease(
+      ['## [v1.0.0] - 2026-01-01', '', '~~~', '~~~~'].join('\n'),
+      'release',
+    );
+    expect(longerCloser.unclosedFence).toBe(false);
+  });
+
   test('returns empty parse data when dry-run has no changelog body', () => {
     const parsed = parseDryRunStdout(
       'Release outcome: no-changes\nNo user-facing changes found\n',
