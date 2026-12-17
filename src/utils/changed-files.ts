@@ -1,6 +1,7 @@
 // WHY: Issue #419 reads a commit's changed paths only when its title gives no
 // category signal. These patterns recognize repository maintenance by
-// conventions shared across languages. They never name a language's source
+// conventions shared across languages, plus the config files of a few common
+// type-check, lint, format and test tools. They never name a language's source
 // files or a repository's folders, so any path they do not match counts as a
 // product change.
 
@@ -23,18 +24,28 @@ const LOCKFILE_PATH_RE =
 const MANIFEST_PATH_RE =
   /(?:^|\/)(?:version(?:\.txt)?|package\.json|deno\.jsonc?|cargo\.toml|go\.mod|pyproject\.toml|setup\.(?:cfg|py)|pipfile|requirements[^/]*\.txt|gemfile|[^/]+\.gemspec|composer\.json|pom\.xml|build\.gradle(?:\.kts)?|gradle\.properties|[^/]+\.csproj|package\.swift|pubspec\.yaml|mix\.exs)$/i;
 
+/**
+ * Config files of common type-check, lint, format and test tools, such as
+ * `tsconfig.json` or `eslint.config.js`. Build and runtime files such as a
+ * `Dockerfile` or a bundler config stay product changes, since they can change
+ * what ships.
+ */
+const TOOL_CONFIG_PATH_RE =
+  /(?:^|\/)(?:tsconfig(?:\.[^/]+)?\.json|(?:eslint|prettier|jest|vitest)\.config\.[cm]?[jt]s)$/i;
+
 const MAINTENANCE_PATH_PATTERNS = [
   HIDDEN_PATH_RE,
   DOCS_PATH_RE,
   TEST_PATH_RE,
   LOCKFILE_PATH_RE,
   MANIFEST_PATH_RE,
+  TOOL_CONFIG_PATH_RE,
 ];
 
 /**
  * Check whether a changed path is repository maintenance.
  * @param path Repository-relative path as Git lists it.
- * @returns True for CI and tool settings, docs, tests, lockfiles, and package manifests.
+ * @returns True for CI and tool settings, docs, tests, lockfiles, package manifests, and common tool config files.
  */
 export function isMaintenancePath(path: string): boolean {
   return MAINTENANCE_PATH_PATTERNS.some((pattern) => pattern.test(path));

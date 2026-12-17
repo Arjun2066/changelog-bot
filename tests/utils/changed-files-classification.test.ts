@@ -83,12 +83,27 @@ describe('buildReleaseDraft with changed paths', () => {
     ['tests', ['src/test/panel.test.ts', 'tests/fixtures/a.json']],
     ['CI settings', ['.github/workflows/ci.yml']],
     ['lockfiles and manifests', ['package.json', 'pnpm-lock.yaml']],
+    ['tool config files', ['tsconfig.json', 'eslint.config.js']],
     ['no paths (a merge)', []],
   ])('keeps Chore for a commit that only changed %s', (_label, paths) => {
     const only = commit(1, 'show where output was written to');
     const draft = draftFor([only], { [only.sha]: paths });
 
     expect(draft.assignments[`commit:${only.sha}`]).toBe(SECTION_CHORE);
+  });
+
+  test.each([
+    ['a Dockerfile', ['Dockerfile']],
+    ['a bundler config', ['vite.config.ts']],
+    [
+      'a tool config file next to source',
+      ['tsconfig.json', 'src/panel/view.ts'],
+    ],
+  ])('moves a commit that changed %s to Changed', (_label, paths) => {
+    const only = commit(1, 'show where output was written to');
+    const draft = draftFor([only], { [only.sha]: paths });
+
+    expect(draft.assignments[`commit:${only.sha}`]).toBe(SECTION_CHANGED);
   });
 
   test('keeps Chore when the commit is missing from the changed paths', () => {
@@ -194,6 +209,31 @@ describe('changelog output with changed paths', () => {
     expect(result.llm.new_section_markdown).not.toContain(
       'update package version',
     );
+  });
+
+  test('leaves a commit that only changed tool config out of the user audience', async () => {
+    // reptclip 0fb2b3f "fix tests": tsconfig.json is the only file it changed
+    // outside tests and package files.
+    const toolConfig = commit(4, 'fix tests');
+    const result = await buildChangelogLlmOutput(
+      outputParams({
+        commitList: [...RELEASE_COMMITS, toolConfig],
+        changedFilesBySha: {
+          ...RELEASE_FILES,
+          [toolConfig.sha]: [
+            'package-lock.json',
+            'package.json',
+            'src/core/markdownBuilder.test.ts',
+            'tsconfig.json',
+          ],
+        },
+      }),
+    );
+
+    expect(result.llm.new_section_markdown).toContain(
+      'show where output was written to',
+    );
+    expect(result.llm.new_section_markdown).not.toContain('fix tests');
   });
 
   test('moves a direct commit next to pull requests the same way', async () => {

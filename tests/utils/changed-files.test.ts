@@ -73,6 +73,15 @@ describe('isMaintenancePath', () => {
     'App.csproj',
     'pubspec.yaml',
     'mix.exs',
+    // Config files of common type-check, lint, format and test tools
+    'tsconfig.json',
+    'tsconfig.build.json',
+    'packages/core/tsconfig.json',
+    'eslint.config.js',
+    'eslint.config.ts',
+    'prettier.config.mjs',
+    'jest.config.cjs',
+    'vitest.config.mts',
   ])('%s is maintenance', (path) => {
     expect(isMaintenancePath(path)).toBe(true);
   });
@@ -96,6 +105,16 @@ describe('isMaintenancePath', () => {
     'src/package-utils.ts',
     'src/docs-link.ts',
     'src/version.ts',
+    // Build and runtime files stay product changes
+    'Dockerfile',
+    'Makefile',
+    'vite.config.ts',
+    'webpack.config.js',
+    'babel.config.js',
+    // Names that only resemble tool config files
+    'src/tsconfig.ts',
+    'src/eslint-rules.ts',
+    'src/jest-config.ts',
   ])('%s is not maintenance', (path) => {
     expect(isMaintenancePath(path)).toBe(false);
   });
