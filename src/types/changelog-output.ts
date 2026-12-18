@@ -36,6 +36,8 @@ export type BuildChangelogLlmOutputParams = {
   existingChangelog: string;
   /** Commits included in the current release range. */
   commitList: CommitLite[];
+  /** Changed paths keyed by commit SHA, used only for title fallbacks. */
+  changedFilesBySha?: Record<string, string[]>;
   /** Merge-commit log used for fallback generation. */
   prs: string;
   /** Pull request numbers keyed by commit SHA. */

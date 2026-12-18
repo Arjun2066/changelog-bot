@@ -67,6 +67,7 @@ export async function buildOutputFromModelOrFallback(
     customInstructions,
     existingChangelog,
     commitList,
+    changedFilesBySha,
     prs,
     prMapBySha,
     pullRequestsBySha,
@@ -87,6 +88,7 @@ export async function buildOutputFromModelOrFallback(
     titleToPr,
     owner,
     repo,
+    changedFilesBySha,
   });
 
   const logsForLLM = buildLogsForLLM(commitList, prMapBySha);

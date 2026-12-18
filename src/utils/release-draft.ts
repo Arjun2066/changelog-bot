@@ -15,6 +15,7 @@ import {
 import { parseReleaseNotes } from '@/utils/release-notes.js';
 import { buildChangesForClassification } from '@/utils/classify-pre.js';
 import {
+  applyChangedFilesFallback,
   applyDeterministicClassification,
   classifyChangesDeterministically,
 } from '@/utils/deterministic-classification.js';
@@ -39,6 +40,8 @@ export type BuildReleaseDraftParams = {
   repo: string;
   /** Optional full changelog compare URL. */
   fullChangelog?: string;
+  /** Changed paths keyed by commit SHA, used only for title fallbacks. */
+  changedFilesBySha?: Readonly<Record<string, readonly string[]>>;
 };
 
 /**
@@ -129,6 +132,12 @@ export function buildReleaseDraft(
   assignments = applyDeterministicClassification(
     changes,
     assignments,
+    changesForClassification,
+  );
+  assignments = applyChangedFilesFallback(
+    changes,
+    assignments,
+    params.changedFilesBySha,
     changesForClassification,
   );
 
