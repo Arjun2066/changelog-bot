@@ -10,8 +10,10 @@ export function stripConventionalPrefix(input: string): string {
 }
 
 /**
- * Normalize a title for fuzzy matching by stripping conventional prefix,
- * lowercasing, collapsing non-alphanumerics to a single space, and trimming.
+ * Normalize a title for fuzzy matching by removing a Conventional Commit
+ * prefix, lowercasing, and replacing runs outside `a-z` and `0-9` with one
+ * space before trimming. Non-ASCII characters are not transliterated, so a
+ * title may normalize to an empty string, and different titles may collide.
  * @param input Raw title text.
  * @returns Normalized title suitable for fuzzy matching.
  */

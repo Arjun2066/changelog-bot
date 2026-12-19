@@ -38,5 +38,24 @@ describe('title-normalize', () => {
       expect(normalizeTitle('feat:   Add   feature   ')).toBe('add feature');
       expect(normalizeTitle('refactor: pipeline 2.0')).toBe('pipeline 2 0');
     });
+
+    test('removes non-ASCII scripts and preserves ASCII words', () => {
+      expect(normalizeTitle('こんにちは')).toBe('');
+      expect(normalizeTitle('こんにちは Hello 世界')).toBe('hello');
+    });
+
+    test('does not transliterate accented Latin characters or emoji', () => {
+      expect(normalizeTitle('Café déjà vu')).toBe('caf d j vu');
+      expect(normalizeTitle('Ship it 🚀 now')).toBe('ship it now');
+    });
+
+    test('returns empty for titles without ASCII alphanumeric characters', () => {
+      expect(normalizeTitle('日本語 🚀 é')).toBe('');
+    });
+
+    test('allows different titles to normalize to the same output', () => {
+      expect(normalizeTitle('Hello, world!')).toBe('hello world');
+      expect(normalizeTitle('hello-world')).toBe('hello world');
+    });
   });
 });
